@@ -37,7 +37,7 @@ const char *to_string(Mode mode);
 /** Maps raw ADC readings to positions 0..kPosMax */
 struct Calibration {
     uint16_t raw_min = 0;
-    uint16_t raw_max = kAdcMax;
+    uint16_t raw_max = kRawMax;
     bool motor_inverted = false;    /**< +duty moves the knob down */
     bool valid = false;             /**< false: defaults, not measured */
 };
@@ -65,7 +65,7 @@ enum class EventType : uint16_t {
     SeekTimeout,            /**< target not reached, value = position */
     CalDone,                /**< value = raw span */
     CalFailed,              /**< value = raw span (fader didn't move far) */
-    DriverFault,            /**< a DRV8833 pulled nFAULT, all motors off */
+    DriverFault,            /**< motor stage reports a fault, all motors off */
 };
 
 struct Event {
@@ -76,7 +76,8 @@ struct Event {
 
 namespace faders {
 
-/** Initialize the hardware and start the control thread; 0 or -errno */
+/** Initialize position sensing and motors, start the control thread;
+ *  returns 0 or -errno */
 int start();
 
 /** Move fader @p ch to @p pos (0..kPosMax) */

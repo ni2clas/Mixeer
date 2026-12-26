@@ -6,9 +6,22 @@ paired with a companion app on a Linux host for setting channel volume and mute.
 - 1–8 motorized faders: [Adafruit 5466](https://www.adafruit.com/product/5466)
   (10 kΩ linear, 100 mm travel, 6–10 V DC motor that also runs at 5 V,
   capacitive touch pad on the slider)
-- TI DRV8833 dual H-bridges, one per two faders (up to 4 chips)
+- TI DRV8833 dual H-bridges, one per two faders (up to 4 chips), or any
+  H-bridge RIOT's `motor_driver` supports
 - Capacitive touch on the knobs (**placeholder**, sensor not chosen yet)
 - 1–8 mute LEDs (**placeholder**, driver not chosen yet)
+
+Boards and hardware components are interchangeable at compile time:
+
+```sh
+make -C firmware BOARD=<target> MIXEER_FADERS=<1..8> \
+     MIXEER_MOTOR=<drv8833|riot|sim> MIXEER_POSITION=<adc|sim> \
+     MIXEER_TOUCH=<none|sim> MIXEER_MUTE_LEDS=<none>
+```
+
+Each target sets sensible defaults, so usually only `BOARD` and
+`MIXEER_FADERS` are needed. See [targets/](firmware/targets/README.md) and
+[modules/](firmware/modules/README.md) for how to add boards and components.
 
 ## Getting started
 
@@ -21,12 +34,12 @@ make -C firmware BOARD=mixeer-nrf52840dk MIXEER_FADERS=4 flash term
 make -C firmware BOARD=esp32-wroom-32 MIXEER_FADERS=6 flash term
 ```
 
-| `BOARD`             | Hardware                    | Max faders | Pin map |
-|---------------------|-----------------------------|-----------:|---------|
-| `esp32s3-devkit`    | ESP32-S3-DevKitC-1 (default) | 8 | [pinmaps/esp32s3-devkit](firmware/pinmaps/esp32s3-devkit/mixeer_board.hpp) |
-| `mixeer-nrf52840dk` | nRF52840 DK                 | 8 | [pinmaps/mixeer-nrf52840dk](firmware/pinmaps/mixeer-nrf52840dk/mixeer_board.hpp) |
-| `esp32-wroom-32`    | ESP32-DevKitC (WROOM-32)    | 6 | [pinmaps/esp32-wroom-32](firmware/pinmaps/esp32-wroom-32/mixeer_board.hpp) |
-| `native64`          | host simulation             | 8 | [pinmaps/native64](firmware/pinmaps/native64/mixeer_board.hpp) |
+| `BOARD`             | Hardware                     | Motor drivers | Max faders | Pin map |
+|---------------------|------------------------------|---------------|-----------:|---------|
+| `esp32s3-devkit`    | ESP32-S3-DevKitC-1 (default) | drv8833, riot | 8 (riot: 4) | [targets/esp32s3-devkit](firmware/targets/esp32s3-devkit/README.md) |
+| `mixeer-nrf52840dk` | nRF52840 DK                  | drv8833       | 8 | [targets/mixeer-nrf52840dk](firmware/targets/mixeer-nrf52840dk/README.md) |
+| `esp32-wroom-32`    | ESP32-DevKitC (WROOM-32)     | drv8833       | 6 | [targets/esp32-wroom-32](firmware/targets/esp32-wroom-32/README.md) |
+| `native64`          | host simulation              | sim           | 8 | [targets/native64](firmware/targets/native64/README.md) |
 
 RIOT is pinned to the 2026.10 release by commit hash in
 [scripts/fetch-riot.sh](scripts/fetch-riot.sh) and lives in the gitignored
@@ -34,19 +47,21 @@ RIOT is pinned to the 2026.10 release by commit hash in
 SHA-256 object IDs and RIOT's uses SHA-1.
 
 The classic ESP32 stops at 6 faders: the WROOM-32 brings out only 6 ADC1
-inputs, and the GPIOs run out at 6 × (PWM + direction).
+inputs, and the GPIOs run out at 6 × (PWM + direction). The `riot` example
+on the ESP32-S3 drives L298N-style bridges, which need two direction pins
+per motor, so pins run out at 4.
 
 ## Wiring (per fader)
 
 ```
  3V3 ── pot end ─┐
-                 ├─ wiper ──► ADC input          (pin map: wiper)
+                 ├─ wiper ──► ADC input          (target: position_adc_params.hpp)
  GND ── pot end ─┘
- MCU PWM  ──► DRV8833 xIN1                       (pin map: IN1)
- MCU GPIO ──► DRV8833 xIN2                       (pin map: IN2)
+ MCU PWM  ──► DRV8833 xIN1                       (target: motor_drv8833_params.hpp)
+ MCU GPIO ──► DRV8833 xIN2
  DRV8833 xOUT1/xOUT2 ──► motor                   (either polarity, see below)
  VM: 5 V motor supply, common GND with the MCU
- nSLEEP: pin map, or tied high if the pin map has none
+ nSLEEP: from the target's params, or tied high if it has none
 ```
 
 Fader `2k` uses bridge A of DRV8833 `#k`, fader `2k+1` bridge B.
@@ -74,7 +89,7 @@ position loop absorbs it.
 | `cal <ch\|all>` | calibrate end stops (**faders move to both ends**) |
 | `tune [kp_x16 kd duty_min deadband]` | show / change the position controller |
 | `watch on\|off` | print `moved <ch> <pos>` while a fader is moved by hand |
-| `sim touch <ch> <0\|1>`, `sim move <ch> <pos>` | native64 only: act as the user's hand |
+| `sim touch <ch> <0\|1>`, `sim move <ch> <pos>` | native64 only (added by `fader_sim`): act as the user's hand |
 
 Suggested first run on real hardware: `motor 0 400 100` (does it move?),
 `cal 0`, `set 0 512`. Then raise `duty_min` until small moves are reliable,
@@ -84,20 +99,27 @@ and adjust `kp_x16` / `kd` until it stops overshooting.
 
 ```
 firmware/
-  Makefile               BOARD, MIXEER_FADERS (1..8)
+  Makefile               BOARD, MIXEER_FADERS, component selection
   main.cpp               startup
   fader_control.cpp      1 kHz control loop: Idle / Seek / Manual / Direct / Calibrate
-  fader_io.cpp           ADC + DRV8833 from the board pin map
-  fader_io_sim.cpp       simulated faders for native64
-  drv8833.cpp            one DRV8833 H-bridge (PWM on IN1, GPIO on IN2)
-  touch.cpp              PLACEHOLDER: always "not touched" on hardware
-  mute_leds.cpp          PLACEHOLDER: stores the LED state only
   shell_cmds.cpp         bring-up shell + event printer
-  esp32_adc.c            ESP32 ADC attenuation (RIOT's header isn't C++ safe)
-  include/mixeer/        headers
-  pinmaps/<BOARD>/       mixeer_board.hpp (+ periph_override.h on ESP32x)
-  boards/mixeer-nrf52840dk/  RIOT board: nRF52840 DK with PWM on the motor pins
+  include/mixeer/        shared config + component interfaces:
+                           motor.hpp  position.hpp  touch.hpp  mute_leds.hpp
+  modules/               component implementations, one RIOT module each:
+    motor_drv8833/         TI DRV8833 (PWM on IN1, GPIO on IN2)
+    motor_riot/            RIOT motor_driver (L298N, L293D, TB6612, ...)
+    position_adc/          pot wiper on an MCU ADC input
+    touch_none/            PLACEHOLDER: no touch sensor
+    mute_leds_none/        PLACEHOLDER: stores the LED state only
+    fader_sim/ + motor_sim/ position_sim/ touch_sim/   simulator (native64)
+  targets/<BOARD>/       per board: target.mk + params header per component
+  riot-boards/           RIOT board definitions not in RIOT
+    mixeer-nrf52840dk/     nRF52840 DK with PWM on the motor pins
 ```
+
+The control loop only talks to the interfaces. The Makefile links the
+modules `motor_$(MIXEER_MOTOR)`, `position_$(MIXEER_POSITION)`, ...; each
+module reads its pins from `targets/$(BOARD)/<module>_params.h[pp]`.
 
 Without a touch sensor, the loop detects hand movement once a fader drifts more
 than 2 % from its target. The hand always wins: targets sent while a fader is
@@ -105,8 +127,9 @@ held are dropped.
 
 ## Open items
 
-- [ ] Touch sensing (CAP1188 / MPR121 / ...)
-- [ ] Mute LED driver (I2C expander / 74HC595 / touch IC LED outputs)
+- [ ] Touch sensing (CAP1188 / MPR121 / ...) as `modules/touch_<chip>`
+- [ ] Mute LED driver (I2C expander / 74HC595 / touch IC LED outputs) as
+      `modules/mute_leds_<chip>`
 - [ ] Store calibration in flash
 - [ ] Tune the controller on real faders
 - [ ] Host protocol + Linux companion app

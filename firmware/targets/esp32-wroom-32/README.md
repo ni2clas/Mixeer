@@ -1,0 +1,27 @@
+# Target: ESP32-DevKitC with WROOM-32 (`BOARD=esp32-wroom-32`)
+
+Up to 6 faders with `MIXEER_MOTOR=drv8833` (default).
+
+| Fader | Wiper (ADC1) | DRV8833 IN1 (PWM) | DRV8833 IN2 | DRV8833 |
+|------:|--------------|-------------------|-------------|---------|
+| 0 | GPIO36 (VP) | GPIO4  | GPIO25 | #0 A |
+| 1 | GPIO39 (VN) | GPIO16 | GPIO26 | #0 B |
+| 2 | GPIO34      | GPIO17 | GPIO27 | #1 A |
+| 3 | GPIO35      | GPIO18 | GPIO13 | #1 B |
+| 4 | GPIO32      | GPIO19 | GPIO14 | #2 A |
+| 5 | GPIO33      | GPIO23 | GPIO5  | #2 B |
+
+- DRV8833 nSLEEP (all chips): GPIO2. It's a strapping pin that is low at
+  boot, so the drivers stay asleep while GPIO5 and GPIO14 glitch during
+  boot. nFAULT: not connected.
+- I2C0 for the future touch / LED chips: GPIO21 SDA, GPIO22 SCL (kept free)
+- Console: UART0 (GPIO1/3) on the board's USB-UART port
+
+Why only 6: the WROOM-32 brings out 6 ADC1 inputs (ADC2 is unusable with
+WiFi), and each fader also needs 2 outputs. 8 faders need ADC2 plus an I/O
+expander for the IN2 lines, or a different MCU.
+
+Notes:
+- The remaining strapping pins GPIO0/12/15 are left unused on purpose.
+- GPIO5/18/19/23 are also the default `SPI_DEV(0)` pins: pick others for an
+  SPI LED driver.

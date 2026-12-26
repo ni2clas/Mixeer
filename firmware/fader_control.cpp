@@ -9,8 +9,9 @@
 #include "ztimer.h"
 
 #include "mixeer/fader_control.hpp"
-#include "mixeer/fader_io.hpp"
 #include "mixeer/lock.hpp"
+#include "mixeer/motor.hpp"
+#include "mixeer/position.hpp"
 #include "mixeer/touch.hpp"
 
 namespace mixeer {
@@ -290,7 +291,7 @@ void *control_thread(void *)
     uint32_t now = ztimer_now(ZTIMER_MSEC);
     for (unsigned ch = 0; ch < kNumFaders; ch++) {
         Fader &f = state[ch];
-        uint16_t raw = io::read_raw(ch);
+        uint16_t raw = position::read_raw(ch);
         uint16_t pos = normalize(raw, f.cal);
         f.filt_q4 = int32_t(raw) << 4;
         for (auto &p : f.pos_hist) {
@@ -318,7 +319,7 @@ void *control_thread(void *)
             t = tune;
         }
 
-        bool fault = io::driver_fault();
+        bool fault = motor::fault();
         if (fault && !fault_before) {
             post(EventType::DriverFault, 0, 0);
         }
@@ -328,7 +329,7 @@ void *control_thread(void *)
         for (unsigned ch = 0; ch < kNumFaders; ch++) {
             Fader &f = state[ch];
 
-            f.filt_q4 += ((int32_t(io::read_raw(ch)) << 4) - f.filt_q4) / 4;
+            f.filt_q4 += ((int32_t(position::read_raw(ch)) << 4) - f.filt_q4) / 4;
             uint16_t raw = f.filt_q4 >> 4;
             uint16_t pos = normalize(raw, f.cal);
             int vel = int(pos) - int(f.pos_hist[f.hist_idx]);
@@ -342,7 +343,7 @@ void *control_thread(void *)
             if (fault) {
                 duty = 0;
             }
-            io::drive(ch, (f.cal.motor_inverted && !raw_dir) ? -duty : duty);
+            motor::drive(ch, (f.cal.motor_inverted && !raw_dir) ? -duty : duty);
 
             st[ch] = FaderStatus{ f.mode, raw, pos, f.target, duty, touched, f.cal };
         }
@@ -361,7 +362,11 @@ int start()
 {
     mbox_init(&events, event_queue, ARRAY_SIZE(event_queue));
 
-    int res = io::init();
+    int res = position::init();
+    if (res != 0) {
+        return res;
+    }
+    res = motor::init();
     if (res != 0) {
         return res;
     }

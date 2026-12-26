@@ -16,7 +16,9 @@
 
 #include "mixeer/config.hpp"
 #include "mixeer/fader_control.hpp"
+#include "mixeer/motor.hpp"
 #include "mixeer/mute_leds.hpp"
+#include "mixeer/position.hpp"
 #include "mixeer/shell_cmds.hpp"
 #include "mixeer/touch.hpp"
 
@@ -24,7 +26,9 @@ using namespace mixeer;
 
 int main()
 {
-    printf("Mixeer: %u fader(s), %u DRV8833\n", kNumFaders, kNumDrivers);
+    printf("Mixeer on %s: %u fader(s)\n", RIOT_BOARD, kNumFaders);
+    printf("components: motor=%s position=%s touch=%s mute_leds=%s\n",
+           motor::name(), position::name(), touch::name(), mute_leds::name());
 
     if (touch::init() != 0) {
         puts("touch: init failed");

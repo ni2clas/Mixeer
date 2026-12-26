@@ -4,25 +4,32 @@
 
 /**
  * @file
- * @brief   Capacitive touch on the fader knobs (Adafruit 5466 touch pad)
+ * @brief   Component interface: touch sensing on the fader knobs
  *
- * PLACEHOLDER: no touch controller is chosen yet (candidates: CAP1188,
- * MPR121 on the I2C bus). Until then touched() is always false and the
- * control loop falls back to detecting hand movement from position drift.
- * On BOARD=native64 the simulated finger (`sim touch`) is reported.
+ * Exactly one implementation is linked, chosen with MIXEER_TOUCH
+ * (module touch_<name> in firmware/modules/):
+ *
+ *   none   no sensor (placeholder): the control loop then detects hand
+ *          movement from position drift
+ *   sim    simulated finger (BOARD=native64, `sim touch`)
+ *
+ * Candidates for real hardware: CAP1188 or MPR121 on I2C.
  */
 
 #pragma once
 
 namespace mixeer::touch {
 
+/** Implementation name, for diagnostics */
+const char *name();
+
 /** Returns 0 or -errno */
 int init();
 
+/** True if this implementation really senses touch */
+bool available();
+
 /** True while a finger is on the knob of fader @p ch */
 bool touched(unsigned ch);
-
-/** False while init() installed no real sensor (placeholder) */
-bool available();
 
 } // namespace mixeer::touch

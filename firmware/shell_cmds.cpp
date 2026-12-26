@@ -12,8 +12,9 @@
  *   cal <ch|all>                calibrate end stops (faders will move!)
  *   tune [kp_x16 kd dmin dband] show / set controller parameters
  *   watch <on|off>              print hand movements
- *   sim touch <ch> <0|1>        (native64) finger on / off the knob
- *   sim move <ch> <0..1023>     (native64) drag fader by hand
+ *
+ * Component modules can add their own commands with SHELL_COMMAND()
+ * (e.g. `sim` from fader_sim).
  */
 
 #include <cstdio>
@@ -24,7 +25,7 @@
 #include "thread.h"
 
 #include "mixeer/fader_control.hpp"
-#include "mixeer/fader_io.hpp"
+#include "mixeer/motor.hpp"
 #include "mixeer/shell_cmds.hpp"
 
 namespace mixeer {
@@ -67,8 +68,8 @@ int cmd_status(int, char **)
                s.cal.motor_inverted ? " motor-inverted" : "",
                s.cal.valid ? "" : " (default)");
     }
-    if (io::driver_fault()) {
-        puts("DRV8833 FAULT active");
+    if (motor::fault()) {
+        puts("motor driver FAULT active");
     }
     return 0;
 }
@@ -147,26 +148,6 @@ int cmd_watch(int argc, char **argv)
     return 0;
 }
 
-#if MIXEER_SIM
-int cmd_sim(int argc, char **argv)
-{
-    long ch, val;
-    if (argc == 4 && parse_long(argv[2], 0, kNumFaders - 1, ch)) {
-        if (strcmp(argv[1], "touch") == 0 && parse_long(argv[3], 0, 1, val)) {
-            sim::touch(ch, val);
-            return 0;
-        }
-        if (strcmp(argv[1], "move") == 0 && parse_long(argv[3], 0, kPosMax, val)) {
-            sim::move(ch, val);
-            return 0;
-        }
-    }
-    printf("usage: %s touch <ch> <0|1> | %s move <ch> <0..%u>\n",
-           argv[0], argv[0], kPosMax);
-    return 1;
-}
-#endif
-
 const shell_command_t commands[] = {
     { "status", "show all faders", cmd_status },
     { "set", "move fader: set <ch|all> <0..1023>", cmd_set },
@@ -174,9 +155,6 @@ const shell_command_t commands[] = {
     { "cal", "calibrate end stops: cal <ch|all>", cmd_cal },
     { "tune", "controller: tune [kp_x16 kd duty_min deadband]", cmd_tune },
     { "watch", "print hand movements: watch <on|off>", cmd_watch },
-#if MIXEER_SIM
-    { "sim", "simulate a hand: sim touch|move <ch> <val>", cmd_sim },
-#endif
     { nullptr, nullptr, nullptr },
 };
 
@@ -207,7 +185,7 @@ void *reporter_thread(void *)
                    "(check motor wiring and supply)\n", ev.ch, ev.value);
             break;
         case EventType::DriverFault:
-            puts("DRV8833 fault: motors off");
+            puts("motor driver fault: motors off");
             break;
         }
     }
