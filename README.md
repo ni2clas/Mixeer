@@ -125,6 +125,23 @@ Without a touch sensor, the loop detects hand movement once a fader drifts more
 than 2 % from its target. The hand always wins: targets sent while a fader is
 held are dropped.
 
+## Continuous integration
+
+[`.github/workflows/build.yml`](.github/workflows/build.yml) builds every
+configuration listed in [`scripts/ci-build.sh`](scripts/ci-build.sh) on
+each push and pull request, one job per board, inside the same `nix-shell`
+you use locally. nixpkgs is pinned in [`nix/nixpkgs.nix`](nix/nixpkgs.nix),
+so CI and local builds use identical toolchains. Run the same check locally:
+
+```sh
+nix-shell --run scripts/ci-build.sh                 # all boards
+nix-shell --run 'scripts/ci-build.sh native64'      # one board
+```
+
+A new `firmware/targets/<board>` must get entries in `CONFIGS` of
+`scripts/ci-build.sh`, otherwise the CI run fails. The CI job list follows
+`CONFIGS` automatically.
+
 ## Open items
 
 - [ ] Touch sensing (CAP1188 / MPR121 / ...) as `modules/touch_<chip>`

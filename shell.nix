@@ -3,7 +3,7 @@
 #   nix-shell                 # enter the shell
 #   make -C firmware          # build for the default board (esp32s3-devkit)
 #   make -C firmware BOARD=native64 all term   # run the simulator on the host
-{ pkgs ? import <nixpkgs> { } }:
+{ pkgs ? import (import ./nix/nixpkgs.nix) { } }:
 
 let
   xtensa-esp-elf = pkgs.callPackage ./nix/xtensa-esp-elf.nix { };

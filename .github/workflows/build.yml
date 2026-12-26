@@ -1,0 +1,50 @@
+# Checks that every supported firmware configuration of the pushed commit
+# compiles. The configurations are listed in scripts/ci-build.sh.
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  boards:
+    name: List boards
+    runs-on: ubuntu-latest
+    outputs:
+      boards: ${{ steps.list.outputs.boards }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        run: echo "boards=$(scripts/ci-build.sh --boards-json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.board }}
+    needs: boards
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.boards.outputs.boards) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v32
+
+      # RIOT itself plus the packages its build downloads into RIOT/build/pkg
+      # (e.g. the ESP-IDF for the ESP32 boards). Keyed on the pinned release.
+      - name: Cache RIOT
+        uses: actions/cache@v6
+        with:
+          path: RIOT
+          key: riot-${{ hashFiles('scripts/fetch-riot.sh') }}-${{ matrix.board }}
+
+      - name: Build
+        run: nix-shell --run "scripts/ci-build.sh ${{ matrix.board }}"
