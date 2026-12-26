@@ -1,0 +1,5 @@
+# Our include/ comes first (BOARDDIR), so its periph_conf.h replaces the
+# DK's; board.h and the rest are taken from the DK.
+INCLUDES += -I$(RIOTBOARD)/nrf52840dk/include
+
+include $(RIOTBOARD)/nrf52840dk/Makefile.include

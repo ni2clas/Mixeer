@@ -79,3 +79,5 @@ Testing/
 
 # ---> RIOT
 firmware/bin/
+# fetched by scripts/fetch-riot.sh
+/RIOT/

@@ -1,11 +1,13 @@
 # Development shell for Mixeer (RIOT OS firmware + Linux companion app).
 #
 #   nix-shell                 # enter the shell
-#   make -C firmware          # build for the default board (weact-f411ce)
+#   make -C firmware          # build for the default board (esp32s3-devkit)
 #   make -C firmware BOARD=native64 all term   # run the simulator on the host
 { pkgs ? import <nixpkgs> { } }:
 
 let
+  xtensa-esp-elf = pkgs.callPackage ./nix/xtensa-esp-elf.nix { };
+
   python = pkgs.python3.withPackages (ps: with ps; [
     pyserial   # RIOT's pyterm + companion app serial transport
     psutil     # used by some RIOT tooling
@@ -27,12 +29,14 @@ pkgs.mkShell {
     python
 
     # --- toolchains --------------------------------------------------------
-    gcc-arm-embedded    # arm-none-eabi-* (STM32, RP2040 ARM, nRF, SAM, ...)
+    gcc-arm-embedded    # arm-none-eabi-* (nRF52840, STM32, ...)
+    xtensa-esp-elf      # xtensa-esp32{,s3}-elf-* (ESP32, ESP32-S3)
     # The host gcc from stdenv is used for BOARD=native64.
 
     # --- flashing / debugging -----------------------------------------------
     openocd
-    dfu-util            # default programmer for the WeAct Black Pill boards
+    esptool             # ESP32 / ESP32-S3 flashing
+    dfu-util            # WeAct Black Pill boards
     stlink
     picotool            # Raspberry Pi Pico boards
     tio                 # serial terminal (alternative to `make term`)
@@ -53,10 +57,11 @@ pkgs.mkShell {
     export MIXEER_ROOT="$PWD"
     export RIOTBASE="$PWD/RIOT"
 
+    # RIOT is pinned and fetched by a script (no submodule, see the script)
     if [ ! -f "$RIOTBASE/Makefile.include" ]; then
-      echo "RIOT submodule missing, run: git submodule update --init --depth 1"
+      ./scripts/fetch-riot.sh || echo "warning: fetching RIOT failed, run ./scripts/fetch-riot.sh"
     fi
 
-    echo "Mixeer dev shell: RIOT $(git -C "$RIOTBASE" describe --tags 2>/dev/null || echo '?'), $(arm-none-eabi-gcc --version | head -n1)"
+    echo "Mixeer dev shell: RIOT $(git -C "$RIOTBASE" describe --tags 2>/dev/null || echo '?'), $(arm-none-eabi-gcc -dumpversion) (arm), $(xtensa-esp32-elf-gcc -dumpversion) (xtensa)"
   '';
 }
