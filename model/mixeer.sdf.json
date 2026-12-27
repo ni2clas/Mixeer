@@ -284,7 +284,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 1000,
-          "default": 300
+          "default": 850
         },
         "deadband": {
           "description": "Position error (counts) within which the target counts as reached.",

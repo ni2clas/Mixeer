@@ -26,8 +26,9 @@ inline constexpr int32_t kEndHigh = 3980;
 /** Raw counts per second at full duty (~0.3 s for the full 100 mm) */
 inline constexpr int32_t kSpeed = 12000;
 
-/** Below this duty the motor can't overcome friction */
-inline constexpr int32_t kStictionDuty = 220;
+/** Below this duty the motor can't overcome friction. Measured on Adafruit
+ *  5466 faders with a 5 V DRV8833 supply: 700 doesn't move them, 800 does. */
+inline constexpr int32_t kStictionDuty = 780;
 
 /** Motor + mechanics time constant */
 inline constexpr int64_t kLagUs = 15000;

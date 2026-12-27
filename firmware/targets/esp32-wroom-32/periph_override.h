@@ -14,8 +14,10 @@
 #pragma once
 
 /* Fader wipers: all six ADC1 pins the module brings out (ADC2 can't be
- * used together with WiFi). GPIO34..39 are input only, ideal for this. */
-#define ADC_GPIOS   { GPIO36, GPIO39, GPIO34, GPIO35, GPIO32, GPIO33 }
+ * used together with WiFi). GPIO34..39 are input only, ideal for this.
+ * GPIO36/39 come last: many 30-pin DevKits print them only as VP/VN
+ * (or SVP/SVN), so small builds get by with the numbered pins. */
+#define ADC_GPIOS   { GPIO34, GPIO35, GPIO32, GPIO33, GPIO36, GPIO39 }
 
 /* DRV8833 IN1 of faders 0..5 */
 #define PWM0_GPIOS  { GPIO4, GPIO16, GPIO17, GPIO18, GPIO19, GPIO23 }

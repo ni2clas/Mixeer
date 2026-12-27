@@ -91,9 +91,13 @@ position loop absorbs it.
 | `watch on\|off` | print `moved <ch> <pos>` while a fader is moved by hand |
 | `sim touch <ch> <0\|1>`, `sim move <ch> <pos>` | native64 only (added by `fader_sim`): act as the user's hand |
 
-Suggested first run on real hardware: `motor 0 400 100` (does it move?),
-`cal 0`, `set 0 512`. Then raise `duty_min` until small moves are reliable,
-and adjust `kp_x16` / `kd` until it stops overshooting.
+Suggested first run on real hardware: `motor 0 800 150` (does it move,
+and does it move fader 0?), `cal 0`, `set 0 512`. If seeks stop short with
+"target not reached", raise `duty_min`; if they overshoot, lower it or adjust
+`kp_x16` / `kd`. Adafruit 5466 faders on a 5 V motor supply need about
+duty 800-900 to move at all (less in the reverse direction), which is why
+`duty_min` defaults to 850 and calibration drives at 900. Below that,
+`motor` pulses do nothing.
 
 ## Firmware structure
 

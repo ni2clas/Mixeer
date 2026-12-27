@@ -4,13 +4,15 @@ Up to 6 faders with `MIXEER_MOTOR=drv8833` (default).
 
 | Fader | Wiper (ADC1) | DRV8833 IN1 (PWM) | DRV8833 IN2 | DRV8833 |
 |------:|--------------|-------------------|-------------|---------|
-| 0 | GPIO36 (VP) | GPIO4  | GPIO25 | #0 A |
-| 1 | GPIO39 (VN) | GPIO16 | GPIO26 | #0 B |
-| 2 | GPIO34      | GPIO17 | GPIO27 | #1 A |
-| 3 | GPIO35      | GPIO18 | GPIO13 | #1 B |
-| 4 | GPIO32      | GPIO19 | GPIO14 | #2 A |
-| 5 | GPIO33      | GPIO23 | GPIO5  | #2 B |
+| 0 | GPIO34      | GPIO4  | GPIO25 | #0 A |
+| 1 | GPIO35      | GPIO16 | GPIO26 | #0 B |
+| 2 | GPIO32      | GPIO17 | GPIO27 | #1 A |
+| 3 | GPIO33      | GPIO18 | GPIO13 | #1 B |
+| 4 | GPIO36 (VP) | GPIO19 | GPIO14 | #2 A |
+| 5 | GPIO39 (VN) | GPIO23 | GPIO5  | #2 B |
 
+- GPIO36/39 are printed as VP/VN (or SVP/SVN) on many DevKits; they are
+  only needed for faders 4 and 5.
 - DRV8833 nSLEEP (all chips): GPIO2. It's a strapping pin that is low at
   boot, so the drivers stay asleep while GPIO5 and GPIO14 glitch during
   boot. nFAULT: not connected.

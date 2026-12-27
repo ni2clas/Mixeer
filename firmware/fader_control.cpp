@@ -43,7 +43,9 @@ constexpr uint32_t kReleaseMs     = 300;    /**< still this long = released */
 constexpr uint32_t kReportMs      = 10;     /**< max Moved event rate */
 constexpr int      kReportDelta   = 2;
 
-constexpr int16_t  kCalDuty       = 700;
+/* Forward runs in fast decay, which has clearly less torque than slow decay:
+ * Adafruit 5466 faders on 5 V don't start at 700 forward, 900 is reliable. */
+constexpr int16_t  kCalDuty       = 900;
 constexpr uint32_t kCalMinMs      = 150;    /**< ignore stall check at start */
 constexpr uint32_t kCalWindowMs   = 60;     /**< stall: < kCalStallRaw per window */
 constexpr int      kCalStallRaw   = 8;

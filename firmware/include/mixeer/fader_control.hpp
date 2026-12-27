@@ -46,7 +46,9 @@ struct Calibration {
 struct Tuning {
     int16_t kp_x16 = 96;    /**< duty per count of error, x16 */
     int16_t kd = 25;        /**< duty per count/4 ms of speed (damping) */
-    int16_t duty_min = 300; /**< least duty that still moves the fader */
+    /** least duty that still moves the fader; 850 is what Adafruit 5466
+     *  faders on a 5 V DRV8833 supply need (lower it for 6..10 V) */
+    int16_t duty_min = 850;
     int16_t deadband = 3;   /**< counts: close enough to the target */
 };
 
