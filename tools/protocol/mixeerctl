@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Talk to a Mixeer device: mixeerctl [--port DEV | --sim ELF] <command>
+
+  info                    board and channel layout
+  state                   value, mute and status of every channel
+  set <ch> <value>        move a fader / set an encoder
+  mute <ch> <0|1>         mute / unmute
+  cal <ch|all>            calibrate (faders move!)
+  forget                  erase the stored calibration
+  monitor                 print notifications until Ctrl-C
+"""
+
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from mixeer import Client, KIND_ENCODER, STATUS_NAMES, ProtocolError  # noqa: E402
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    src = ap.add_mutually_exclusive_group()
+    src.add_argument("--port", default="/dev/ttyUSB0", help="serial port (default %(default)s)")
+    src.add_argument("--sim", metavar="ELF", help="run the native64 simulator instead")
+    ap.add_argument("command", choices=["info", "state", "set", "mute", "cal", "forget", "monitor"])
+    ap.add_argument("args", nargs="*")
+    a = ap.parse_args()
+
+    client = Client.process([a.sim]) if a.sim else Client.serial(a.port)
+    with client as m:
+        info = m.hello()
+        if a.command == "info":
+            kinds = " ".join("E" if k == KIND_ENCODER else "F" for k in info.kinds)
+            print(f"{info.board}, protocol v{info.version}, values 0..{info.max_value}")
+            print(f"slots: {kinds}   (F fader, E encoder)")
+        elif a.command == "state":
+            for ch, c in enumerate(m.state()):
+                kind = "encoder" if info.kinds[ch] == KIND_ENCODER else "fader"
+                print(f"{ch}: {kind:7} {c.value:4}  {'muted' if c.muted else '     '}  "
+                      f"{STATUS_NAMES.get(c.status, c.status)}")
+        elif a.command == "set":
+            m.set_value(int(a.args[0]), int(a.args[1]))
+        elif a.command == "mute":
+            m.set_mute(int(a.args[0]), a.args[1] not in ("0", "off", "false"))
+        elif a.command == "cal":
+            m.calibrate(None if a.args[0] == "all" else int(a.args[0]))
+            for n in m.notifications(timeout=5):
+                if n.name == "channel":
+                    print(f"{n.args[0]}: {STATUS_NAMES.get(n.args[1], n.args[1])}")
+        elif a.command == "forget":
+            m.forget_calibration()
+        elif a.command == "monitor":
+            try:
+                while True:
+                    n = m.next_notification(timeout=1)
+                    if n:
+                        print(n.name, *n.args, flush=True)
+            except KeyboardInterrupt:
+                pass
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except ProtocolError as e:
+        sys.exit(f"mixeerctl: {e}")

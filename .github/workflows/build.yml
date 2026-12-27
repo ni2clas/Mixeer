@@ -1,6 +1,7 @@
 # Checks that every supported firmware configuration of the pushed commit
-# compiles (the configurations are listed in scripts/ci-build.sh) and that
-# the SDF device model in model/ is valid.
+# compiles (the configurations are listed in scripts/ci-build.sh), that the
+# SDF device model in model/ is valid, and that the host protocol works
+# against the native64 simulator.
 name: Build
 
 on:
@@ -36,6 +37,26 @@ jobs:
 
       - name: Validate against RFC 9880
         run: nix-shell --run model/validate.sh
+
+  protocol:
+    name: Host protocol
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v32
+
+      - name: Cache RIOT
+        uses: actions/cache@v6
+        with:
+          path: RIOT
+          key: riot-${{ hashFiles('scripts/fetch-riot.sh') }}-native64
+
+      - name: Build the simulator
+        run: nix-shell --run "make -C firmware BOARD=native64 all"
+
+      - name: Test against the simulator
+        run: nix-shell --run "cd tools/protocol && python -m pytest -v"
 
   build:
     name: ${{ matrix.board }}

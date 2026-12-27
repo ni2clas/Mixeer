@@ -695,6 +695,14 @@ int start()
     if (res != 0) {
         return res;
     }
+    /* what status() reports until the control loop runs (boot may take
+     * seconds): encoders are in use, faders not calibrated yet */
+    for (unsigned ch = 0; ch < kNumChannels; ch++) {
+        published[ch].encoder = is_encoder(ch);
+        if (is_encoder(ch)) {
+            published[ch].cal = Calibration{ 0, kRawMax, false, CalState::Ok };
+        }
+    }
     thread_create(stack, sizeof(stack), THREAD_PRIORITY_MAIN - 3,
                   0, control_thread, nullptr, "channels");
     return 0;
@@ -777,7 +785,10 @@ unsigned count()
 ChannelStatus status(unsigned ch)
 {
     Lock l(lock);
-    return published[ch < kNumChannels ? ch : 0];
+    ch = ch < kNumChannels ? ch : 0;
+    ChannelStatus st = published[ch];
+    st.mute = muted[ch];        /* live: set_mute() is seen at once */
+    return st;
 }
 
 Tuning tuning()

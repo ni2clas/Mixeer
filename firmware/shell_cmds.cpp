@@ -28,6 +28,7 @@
 
 #include "mixeer/channel_control.hpp"
 #include "mixeer/motor.hpp"
+#include "mixeer/protocol.hpp"
 #include "mixeer/shell_cmds.hpp"
 
 namespace mixeer {
@@ -219,6 +220,10 @@ void *reporter_thread(void *)
 {
     while (true) {
         Event ev = channels::wait_event();
+        protocol::notify(ev);
+        if (protocol::connected() && !watch_moves) {
+            continue;       /* the app gets them; keep the console quiet */
+        }
         switch (ev.type) {
         case EventType::Moved:
             if (watch_moves) {
@@ -306,6 +311,11 @@ void run_shell()
 {
     static char line[SHELL_DEFAULT_BUFSIZE];
     shell_run_forever(commands, line, sizeof(line));
+}
+
+void shell_line(char *line)
+{
+    shell_handle_input_line(commands, line);
 }
 
 } // namespace mixeer

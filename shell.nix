@@ -1,4 +1,4 @@
-# Development shell for Mixeer (RIOT OS firmware + Linux companion app).
+# Development shell for Mixeer (RIOT OS firmware and its test tools).
 #
 #   nix-shell                 # enter the shell
 #   make -C firmware          # build for the default board (esp32s3-devkit)
@@ -9,9 +9,11 @@ let
   xtensa-esp-elf = pkgs.callPackage ./nix/xtensa-esp-elf.nix { };
 
   python = pkgs.python3.withPackages (ps: with ps; [
-    pyserial   # RIOT's pyterm + companion app serial transport
+    pyserial   # RIOT's pyterm + protocol test tool (tools/protocol)
     psutil     # used by some RIOT tooling
     pexpect    # RIOT test scripts (make test)
+    cbor2      # protocol test tool (tools/protocol)
+    pytest     # protocol tests (tools/protocol/tests)
   ]);
 in
 pkgs.mkShell {

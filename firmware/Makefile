@@ -42,6 +42,8 @@ MIXEER_POSITION  ?= adc
 MIXEER_TOUCH     ?= none
 MIXEER_MUTE_LEDS ?= none
 MIXEER_STORAGE   ?= flashpage
+# transport to the companion app (docs/protocol.md)
+MIXEER_LINK      ?= stdio
 # rotary encoders; "none" when MIXEER_ENCODERS is empty
 MIXEER_ENCODER   ?= gpio
 
@@ -60,6 +62,7 @@ $(eval $(call mixeer_component,position,$(MIXEER_POSITION)))
 $(eval $(call mixeer_component,touch,$(MIXEER_TOUCH)))
 $(eval $(call mixeer_component,mute_leds,$(MIXEER_MUTE_LEDS)))
 $(eval $(call mixeer_component,storage,$(MIXEER_STORAGE)))
+$(eval $(call mixeer_component,link,$(MIXEER_LINK)))
 
 # --- channel layout ---------------------------------------------------------------
 mixeer_comma := ,
@@ -91,6 +94,7 @@ USEMODULE += ztimer_usec
 USEMODULE += ztimer_msec
 USEMODULE += core_mbox
 USEMODULE += checksum
+USEPKG += nanocbor
 
 DEVELHELP ?= 1
 QUIET ?= 1

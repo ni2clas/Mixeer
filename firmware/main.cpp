@@ -14,12 +14,16 @@
 
 #include <cstdio>
 
+#include "thread.h"
+
 #include "mixeer/config.hpp"
-#include "mixeer/encoder.hpp"
 #include "mixeer/channel_control.hpp"
+#include "mixeer/encoder.hpp"
+#include "mixeer/link.hpp"
 #include "mixeer/motor.hpp"
 #include "mixeer/mute_leds.hpp"
 #include "mixeer/position.hpp"
+#include "mixeer/protocol.hpp"
 #include "mixeer/shell_cmds.hpp"
 #include "mixeer/storage.hpp"
 #include "mixeer/touch.hpp"
@@ -31,8 +35,8 @@ int main()
     printf("Mixeer on %s: %u channel slot(s), %u fader + %u encoder\n", RIOT_BOARD,
            kNumChannels, kNumFaderSlots, kNumEncoders);
     printf("components: motor=%s position=%s encoder=%s touch=%s mute_leds=%s "
-           "storage=%s\n", motor::name(), position::name(), encoder::name(),
-           touch::name(), mute_leds::name(), storage::name());
+           "storage=%s link=%s\n", motor::name(), position::name(), encoder::name(),
+           touch::name(), mute_leds::name(), storage::name(), link::name());
 
     if (touch::init() != 0) {
         puts("touch: init failed");
@@ -53,6 +57,19 @@ int main()
     }
 
     start_reporter();
-    run_shell();
+
+    res = protocol::start();
+    if (res != 0) {
+        printf("protocol: link init failed (%d)\n", res);
+    }
+    else {
+        printf("protocol: v%u on link %s\n", protocol::kVersion, link::name());
+    }
+
+    if (res != 0 || !link::owns_console()) {
+        run_shell();
+    }
+    /* the link reads the console and passes text lines to the shell */
+    thread_sleep();
     return 0;
 }

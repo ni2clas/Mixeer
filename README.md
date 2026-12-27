@@ -1,7 +1,9 @@
 # Mixeer
 
 A motorized fader controller built on [RIOT OS](https://riot-os.org) in C++17,
-paired with a companion app on a Linux host for setting channel volume and mute.
+paired with a companion app on a Linux host for setting channel volume and
+mute. The app lives in its own repository; this one holds the firmware and
+the [protocol](docs/protocol.md) both sides follow.
 
 - 1–8 channels, each a motorized fader or a rotary encoder, mixed freely:
   - motorized faders: [Adafruit 5466](https://www.adafruit.com/product/5466)
@@ -12,6 +14,8 @@ paired with a companion app on a Linux host for setting channel volume and mute.
   H-bridge RIOT's `motor_driver` supports
 - Capacitive touch on the knobs (**placeholder**, sensor not chosen yet)
 - 1–8 mute LEDs (**placeholder**, driver not chosen yet)
+- Host protocol with CBOR messages, over USB serial for now (Bluetooth and
+  IP later), with a Python test tool in [`tools/protocol/`](tools/protocol/README.md)
 
 Boards and hardware components are interchangeable at compile time:
 
@@ -19,7 +23,8 @@ Boards and hardware components are interchangeable at compile time:
 make -C firmware BOARD=<target> MIXEER_CHANNELS=<1..8> MIXEER_ENCODERS=<slots> \
      MIXEER_MOTOR=<drv8833|riot|sim> MIXEER_POSITION=<adc|sim> \
      MIXEER_ENCODER=<gpio|sim> MIXEER_TOUCH=<none|sim> \
-     MIXEER_MUTE_LEDS=<none> MIXEER_STORAGE=<flashpage|none>
+     MIXEER_MUTE_LEDS=<none> MIXEER_STORAGE=<flashpage|none> \
+     MIXEER_LINK=<stdio>
 ```
 
 Each target sets sensible defaults, so usually only `BOARD` is needed, plus
@@ -198,6 +203,36 @@ duty 800-900 to move at all (less in the reverse direction), which is why
 `duty_min` defaults to 850 and calibration drives at 900. Below that,
 `motor` pulses do nothing.
 
+## Companion app protocol
+
+Mixeer and its companion app (separate repository) exchange CBOR messages,
+specified in [docs/protocol.md](docs/protocol.md), the contract between the
+two: the app reads the channel layout and
+state, sets values and mute, calibrates, and gets a notification whenever a
+fader is moved, an encoder turned or a button pressed.
+
+Over USB the messages travel as COBS frames with a CRC on the board's
+serial port, next to the shell: the shell keeps working in a terminal, and
+the app ignores text. Once an app says `HELLO`, the device stops printing
+prompts, echo and event lines; typing a line brings prompt and echo back
+(`watch on` shows the events too).
+
+[`tools/protocol/`](tools/protocol/README.md) holds a small Python
+implementation of the host side, for testing only: the protocol tests run
+it against the simulator, and `mixeerctl` exercises a device by hand.
+
+```sh
+tools/protocol/mixeerctl info                     # board, slots (default /dev/ttyUSB0)
+tools/protocol/mixeerctl --port /dev/ttyACM0 state
+tools/protocol/mixeerctl set 0 700
+tools/protocol/mixeerctl monitor                  # moves, turns, presses
+tools/protocol/mixeerctl --sim firmware/bin/native64/mixeer.elf state   # simulator
+```
+
+The transport is a component like the others (`MIXEER_LINK`, interface
+[`link.hpp`](firmware/include/mixeer/link.hpp)); Bluetooth (NimBLE GATT) and
+IP (UDP/CoAP) links can carry the same messages without the framing.
+
 ## Firmware structure
 
 ```
@@ -207,9 +242,11 @@ firmware/
   channel_control.cpp    1 kHz loop over all channels; per fader a state
                          machine Idle / Seek / Manual / Direct / Calibrate
   shell_cmds.cpp         bring-up shell + event printer
+  protocol.cpp           host protocol (docs/protocol.md): CBOR requests,
+                         replies, notifications
   include/mixeer/        shared config + component interfaces:
                            motor.hpp  position.hpp  encoder.hpp  touch.hpp
-                           mute_leds.hpp  storage.hpp
+                           mute_leds.hpp  storage.hpp  link.hpp
                          slots.h: channel slot layout, also for C board configs
   modules/               component implementations, one RIOT module each:
     motor_drv8833/         TI DRV8833 (PWM on IN1, GPIO on IN2)
@@ -221,6 +258,8 @@ firmware/
     mute_leds_none/        PLACEHOLDER: stores the LED state only
     storage_flashpage/     calibration in internal flash (periph_flashpage)
     storage_none/          no persistence: calibrate on every boot
+    link_stdio/            protocol frames on the console (USB serial),
+                           shared with the shell
     fader_sim/ + motor_sim/ position_sim/ touch_sim/ encoder_sim/
                            simulator (native64)
   targets/<BOARD>/       per board: target.mk + params header per component
@@ -249,7 +288,13 @@ nix-shell --run scripts/ci-build.sh                 # all boards
 nix-shell --run 'scripts/ci-build.sh native64'      # one board
 ```
 
-The same workflow validates the SDF device model in [`model/`](model/README.md).
+The same workflow validates the SDF device model in [`model/`](model/README.md)
+and runs the protocol tests ([`tools/protocol/tests`](tools/protocol/tests)) against the
+native64 simulator:
+
+```sh
+nix-shell --run 'make -C firmware BOARD=native64 all && cd tools/protocol && pytest'
+```
 
 A new `firmware/targets/<board>` must get entries in `CONFIGS` of
 `scripts/ci-build.sh`, otherwise the CI run fails. The CI job list follows
@@ -267,4 +312,8 @@ A new `firmware/targets/<board>` must get entries in `CONFIGS` of
 - [ ] Mute buttons for fader channels
 - [ ] More than 8 channels, e.g. several boards linked together
 - [ ] Tune the controller on real faders
-- [ ] Host protocol + Linux companion app
+- [x] Host protocol over USB serial
+- [ ] Linux companion app, in its own repository (volume per application /
+      sink, e.g. PipeWire)
+- [ ] Bluetooth (NimBLE GATT) and IP (UDP / CoAP) links
+- [ ] Protocol messages for tuning and per-channel names

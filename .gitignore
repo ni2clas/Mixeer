@@ -84,3 +84,7 @@ firmware/bin/
 
 # downloaded RFC 9880 and the grammar extracted from it (model/validate.sh)
 /model/.cache/
+
+# Python (tools/protocol)
+__pycache__/
+.pytest_cache/
