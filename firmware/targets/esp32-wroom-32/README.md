@@ -36,3 +36,8 @@ common and switch to GND. The wiper pins of slots 0, 1, 4 and 5 (GPIO34,
 35, 36, 39) are input only **without internal pull-ups**: an encoder there
 needs a 10 kΩ pull-up from A to 3V3 (KY-040 style boards have one). Slots 2
 and 3, and all B and switch pins, use internal pull-ups.
+
+## Screen
+
+SSD1306 OLED on `I2C_DEV(0)`: SCL GPIO22, SDA GPIO21, VCC 3.3 V. These are the board's
+default I2C pins and are not used by the channel slots.

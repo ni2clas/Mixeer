@@ -14,6 +14,8 @@ the [protocol](docs/protocol.md) both sides follow.
   H-bridge RIOT's `motor_driver` supports
 - Capacitive touch on the knobs (**placeholder**, sensor not chosen yet)
 - 1–8 mute LEDs (**placeholder**, driver not chosen yet)
+- 128×64 I²C OLED (SSD1306 or SH1106): startup animation, then the state
+  of every channel
 - Host protocol with CBOR messages, over USB serial for now (Bluetooth and
   IP later), with a Python test tool in [`tools/protocol/`](tools/protocol/README.md)
 
@@ -24,7 +26,7 @@ make -C firmware BOARD=<target> MIXEER_CHANNELS=<1..8> MIXEER_ENCODERS=<slots> \
      MIXEER_MOTOR=<drv8833|riot|sim> MIXEER_POSITION=<adc|sim> \
      MIXEER_ENCODER=<gpio|sim> MIXEER_TOUCH=<none|sim> \
      MIXEER_MUTE_LEDS=<none> MIXEER_STORAGE=<flashpage|none> \
-     MIXEER_LINK=<stdio>
+     MIXEER_LINK=<stdio> MIXEER_DISPLAY=<ssd1306|none|sim>
 ```
 
 Each target sets sensible defaults, so usually only `BOARD` is needed, plus
@@ -203,6 +205,36 @@ duty 800-900 to move at all (less in the reverse direction), which is why
 `duty_min` defaults to 850 and calibration drives at 900. Below that,
 `motor` pulses do nothing.
 
+## Screen
+
+A 0.96" SSD1306 OLED module (128×64, I²C address 0x3C) on the board's first
+I²C bus; 1.3" SH1106 modules work with `sh1106 = true` in a
+`display_ssd1306_params.hpp` (see
+[`display_ssd1306.hpp`](firmware/modules/display_ssd1306/include/display_ssd1306.hpp)).
+Without a screen, the firmware notes "display: none" and runs as before.
+
+| Module pin | ESP32-WROOM-32 | ESP32-S3 DevKit | nRF52840 DK |
+|---|---|---|---|
+| VCC | 3V3 | 3V3 | VDD |
+| GND | GND | GND | GND |
+| SCL | GPIO22 | GPIO9 | P0.27 |
+| SDA | GPIO21 | GPIO8 | P0.26 |
+
+On power-up the eight faders of a little mixer slide while the name drops
+in (1.6 s). Then one column per channel slot:
+
+- fader: track with the knob at its position; a tick marks the target while
+  it moves there; dots beside the knob while a hand holds it
+- encoder: level bar
+- muted: label inverted, knob or bar hollow
+- fader slot not in use: `-` nothing connected, `!` calibration failed,
+  `?` not calibrated yet
+- `USB` top right: a companion app is connected
+- **HANDS OFF / CALIBRATING** while the faders calibrate, including the
+  warning time before the automatic boot calibration
+
+In the simulator, the shell command `screen` prints the picture.
+
 ## Companion app protocol
 
 Mixeer and its companion app (separate repository) exchange CBOR messages,
@@ -242,11 +274,12 @@ firmware/
   channel_control.cpp    1 kHz loop over all channels; per fader a state
                          machine Idle / Seek / Manual / Direct / Calibrate
   shell_cmds.cpp         bring-up shell + event printer
+  ui.cpp                 screen contents: startup animation, channels
   protocol.cpp           host protocol (docs/protocol.md): CBOR requests,
                          replies, notifications
   include/mixeer/        shared config + component interfaces:
                            motor.hpp  position.hpp  encoder.hpp  touch.hpp
-                           mute_leds.hpp  storage.hpp  link.hpp
+                           mute_leds.hpp  storage.hpp  link.hpp  display.hpp
                          slots.h: channel slot layout, also for C board configs
   modules/               component implementations, one RIOT module each:
     motor_drv8833/         TI DRV8833 (PWM on IN1, GPIO on IN2)
@@ -258,9 +291,12 @@ firmware/
     mute_leds_none/        PLACEHOLDER: stores the LED state only
     storage_flashpage/     calibration in internal flash (periph_flashpage)
     storage_none/          no persistence: calibrate on every boot
+    display_ssd1306/       SSD1306 / SH1106 OLED on I2C
+    display_none/          no screen
     link_stdio/            protocol frames on the console (USB serial),
                            shared with the shell
     fader_sim/ + motor_sim/ position_sim/ touch_sim/ encoder_sim/
+    display_sim/
                            simulator (native64)
   targets/<BOARD>/       per board: target.mk + params header per component
   riot-boards/           RIOT board definitions not in RIOT

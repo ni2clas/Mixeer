@@ -14,6 +14,7 @@ interface, picked at compile time:
 | [`mute_leds.hpp`](../include/mixeer/mute_leds.hpp) | `MIXEER_MUTE_LEDS` | `none` (placeholder) |
 | [`storage.hpp`](../include/mixeer/storage.hpp) | `MIXEER_STORAGE` | `flashpage` (internal flash, default), `none` (calibrate on every boot) |
 | [`link.hpp`](../include/mixeer/link.hpp) | `MIXEER_LINK` | `stdio` (COBS frames on the console, i.e. USB serial, shared with the shell) |
+| [`display.hpp`](../include/mixeer/display.hpp) | `MIXEER_DISPLAY` | `ssd1306` (SSD1306 / SH1106 OLED on I2C), `none`, `sim` (shell command `screen`) |
 
 `fader_sim` is no component itself: it holds the simulated physics that
 `motor_sim`, `position_sim` and `touch_sim` share.

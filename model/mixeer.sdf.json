@@ -70,6 +70,14 @@
             "encoder": {
               "description": "Encoder input (MIXEER_ENCODER), e.g. gpio, sim, none.",
               "type": "string"
+            },
+            "display": {
+              "description": "Screen (MIXEER_DISPLAY), e.g. ssd1306, sim, none.",
+              "type": "string"
+            },
+            "link": {
+              "description": "Transport to the companion app (MIXEER_LINK), e.g. stdio.",
+              "type": "string"
             }
           },
           "required": ["motor", "position", "encoder", "touch", "muteLeds", "storage"],

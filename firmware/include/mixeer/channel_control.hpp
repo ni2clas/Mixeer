@@ -135,6 +135,10 @@ int start();
  *  (nothing connected, or not calibrated) */
 bool set_target(unsigned ch, uint16_t pos);
 
+/** True while the faders are about to calibrate by themselves (the warning
+ *  time before the boot calibration, kAutoCalDelayMs) */
+bool auto_cal_pending();
+
 /** Mute or unmute channel @p ch (the mute LED follows) */
 void set_mute(unsigned ch, bool on);
 

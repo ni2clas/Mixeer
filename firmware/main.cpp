@@ -17,6 +17,7 @@
 #include "thread.h"
 
 #include "mixeer/config.hpp"
+#include "mixeer/display.hpp"
 #include "mixeer/channel_control.hpp"
 #include "mixeer/encoder.hpp"
 #include "mixeer/link.hpp"
@@ -27,6 +28,7 @@
 #include "mixeer/shell_cmds.hpp"
 #include "mixeer/storage.hpp"
 #include "mixeer/touch.hpp"
+#include "mixeer/ui.hpp"
 
 using namespace mixeer;
 
@@ -35,8 +37,13 @@ int main()
     printf("Mixeer on %s: %u channel slot(s), %u fader + %u encoder\n", RIOT_BOARD,
            kNumChannels, kNumFaderSlots, kNumEncoders);
     printf("components: motor=%s position=%s encoder=%s touch=%s mute_leds=%s "
-           "storage=%s link=%s\n", motor::name(), position::name(), encoder::name(),
-           touch::name(), mute_leds::name(), storage::name(), link::name());
+           "storage=%s link=%s display=%s\n", motor::name(), position::name(),
+           encoder::name(), touch::name(), mute_leds::name(), storage::name(),
+           link::name(), display::name());
+
+    if (ui::start() != 0) {
+        puts("display: none, running without screen");
+    }
 
     if (touch::init() != 0) {
         puts("touch: init failed");

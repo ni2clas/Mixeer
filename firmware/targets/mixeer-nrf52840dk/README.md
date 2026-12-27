@@ -34,3 +34,8 @@ push button on the IN1 pin; encoder common and switch to GND, internal
 pull-ups on all of them. The board's PWM configuration leaves the IN1 pin
 of encoder slots out (`MIXEER_FADER_PIN()` in
 `riot-boards/mixeer-nrf52840dk/include/periph_conf.h`).
+
+## Screen
+
+SSD1306 OLED on `I2C_DEV(0)`: SCL P0.27, SDA P0.26, VCC 3.3 V. These are the board's
+default I2C pins and are not used by the channel slots.

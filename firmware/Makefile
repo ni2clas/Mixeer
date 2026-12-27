@@ -44,6 +44,8 @@ MIXEER_MUTE_LEDS ?= none
 MIXEER_STORAGE   ?= flashpage
 # transport to the companion app (docs/protocol.md)
 MIXEER_LINK      ?= stdio
+# 128x64 screen: ssd1306 (also SH1106 via its params), none
+MIXEER_DISPLAY   ?= ssd1306
 # rotary encoders; "none" when MIXEER_ENCODERS is empty
 MIXEER_ENCODER   ?= gpio
 
@@ -63,6 +65,7 @@ $(eval $(call mixeer_component,touch,$(MIXEER_TOUCH)))
 $(eval $(call mixeer_component,mute_leds,$(MIXEER_MUTE_LEDS)))
 $(eval $(call mixeer_component,storage,$(MIXEER_STORAGE)))
 $(eval $(call mixeer_component,link,$(MIXEER_LINK)))
+$(eval $(call mixeer_component,display,$(MIXEER_DISPLAY)))
 
 # --- channel layout ---------------------------------------------------------------
 mixeer_comma := ,

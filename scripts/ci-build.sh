@@ -23,7 +23,7 @@ CONFIGS=(
     "esp32s3-devkit    8  MIXEER_ENCODERS=4,5,6,7"
     "esp32s3-devkit    8  MIXEER_ENCODERS=0,1,2,3,4,5,6,7"
     "esp32s3-devkit    4  MIXEER_MOTOR=riot MIXEER_ENCODERS=1"
-    "esp32-wroom-32    1"
+    "esp32-wroom-32    1  MIXEER_DISPLAY=none"
     "esp32-wroom-32    6"
     "esp32-wroom-32    6  MIXEER_ENCODERS=0,5"
     "mixeer-nrf52840dk 1"

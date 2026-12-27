@@ -37,3 +37,8 @@ the wiper pin, B on the IN2 pin, the push button on the IN1 pin; encoder
 common and switch to GND. All these pins have internal pull-ups. The
 encoder takes the IN1 pin over from the PWM after the motor driver started
 (`modules/encoder_gpio`).
+
+## Screen
+
+SSD1306 OLED on `I2C_DEV(0)`: SCL GPIO9, SDA GPIO8, VCC 3.3 V. These are the board's
+default I2C pins and are not used by the channel slots.

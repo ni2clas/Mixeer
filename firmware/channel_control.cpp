@@ -148,6 +148,7 @@ Tuning tune;                        /* lock */
 uint32_t forget_gen = 0;            /* lock */
 bool muted[kNumChannels];           /* lock */
 
+volatile bool auto_cal_warning = false;
 uint8_t cal_session = 0;            /**< slots calibrating, control thread only */
 bool cal_save = false;              /**< session over: store the result */
 
@@ -562,7 +563,9 @@ bool boot()
         state[ch].cal = Calibration{};
     }
     post(EventType::AutoCal, bad_ch, uint16_t(reason));
+    auto_cal_warning = true;
     ztimer_sleep(ZTIMER_MSEC, kAutoCalDelayMs);
+    auto_cal_warning = false;   /* from here the faders are in Calibrate */
     return true;
 }
 
@@ -706,6 +709,11 @@ int start()
     thread_create(stack, sizeof(stack), THREAD_PRIORITY_MAIN - 3,
                   0, control_thread, nullptr, "channels");
     return 0;
+}
+
+bool auto_cal_pending()
+{
+    return auto_cal_warning;
 }
 
 bool set_target(unsigned ch, uint16_t pos)
