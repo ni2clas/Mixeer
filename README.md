@@ -138,6 +138,8 @@ nix-shell --run scripts/ci-build.sh                 # all boards
 nix-shell --run 'scripts/ci-build.sh native64'      # one board
 ```
 
+The same workflow validates the SDF device model in [`model/`](model/README.md).
+
 A new `firmware/targets/<board>` must get entries in `CONFIGS` of
 `scripts/ci-build.sh`, otherwise the CI run fails. The CI job list follows
 `CONFIGS` automatically.

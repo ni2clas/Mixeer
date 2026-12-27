@@ -1,5 +1,6 @@
 # Checks that every supported firmware configuration of the pushed commit
-# compiles. The configurations are listed in scripts/ci-build.sh.
+# compiles (the configurations are listed in scripts/ci-build.sh) and that
+# the SDF device model in model/ is valid.
 name: Build
 
 on:
@@ -24,6 +25,17 @@ jobs:
       - uses: actions/checkout@v7
       - id: list
         run: echo "boards=$(scripts/ci-build.sh --boards-json)" >> "$GITHUB_OUTPUT"
+
+  model:
+    name: SDF model
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v32
+
+      - name: Validate against RFC 9880
+        run: nix-shell --run model/validate.sh
 
   build:
     name: ${{ matrix.board }}

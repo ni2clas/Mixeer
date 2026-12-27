@@ -43,6 +43,7 @@ pkgs.mkShell {
 
     # --- editor support -------------------------------------------------------
     clang-tools         # clangd, clang-format; use `make compile-commands`
+    cddl                # validates the SDF device model, model/validate.sh
   ];
 
   # Nix' default hardening flags (fortify, PIE, ...) break RIOT's native

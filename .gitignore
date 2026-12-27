@@ -81,3 +81,6 @@ Testing/
 firmware/bin/
 # fetched by scripts/fetch-riot.sh
 /RIOT/
+
+# downloaded RFC 9880 and the grammar extracted from it (model/validate.sh)
+/model/.cache/

@@ -1,0 +1,300 @@
+{
+  "info": {
+    "title": "Mixeer motorized fader controller",
+    "description": "Semantic model of the Mixeer device: 1 to 8 channels, each a motorized fader with knob touch sensing and a mute indicator, plus device-wide diagnostics. Follows the firmware in ../firmware; names in parentheses refer to its interfaces.",
+    "version": "2026-12-27",
+    "modified": "2026-12-27",
+    "copyright": "Copyright 2026 the Mixeer contributors",
+    "license": "Apache-2.0"
+  },
+  "namespace": {
+    "mixeer": "https://github.com/ni2clas/Mixeer/model"
+  },
+  "defaultNamespace": "mixeer",
+  "sdfThing": {
+    "Mixeer": {
+      "label": "Mixeer",
+      "description": "Motorized fader controller. The number of channels is fixed at build time (MIXEER_FADERS).",
+      "sdfRequired": ["#/sdfThing/Mixeer/sdfObject/channel", "channelCount"],
+      "sdfProperty": {
+        "channelCount": {
+          "label": "Channel count",
+          "description": "Number of fader channels of this device (MIXEER_FADERS).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "writable": false,
+          "observable": false
+        },
+        "board": {
+          "label": "Board",
+          "description": "Name of the RIOT board the firmware was built for, e.g. esp32s3-devkit.",
+          "type": "string",
+          "writable": false,
+          "observable": false
+        },
+        "components": {
+          "label": "Hardware components",
+          "description": "Implementations selected at build time for each component interface.",
+          "type": "object",
+          "properties": {
+            "motor": {
+              "description": "Motor driver (MIXEER_MOTOR), e.g. drv8833, riot, sim.",
+              "type": "string"
+            },
+            "position": {
+              "description": "Position sensing (MIXEER_POSITION), e.g. adc, sim.",
+              "type": "string"
+            },
+            "touch": {
+              "description": "Touch sensing (MIXEER_TOUCH), e.g. none, sim.",
+              "type": "string"
+            },
+            "muteLeds": {
+              "description": "Mute indicator driver (MIXEER_MUTE_LEDS), e.g. none.",
+              "type": "string"
+            }
+          },
+          "required": ["motor", "position", "touch", "muteLeds"],
+          "writable": false,
+          "observable": false
+        },
+        "touchSensing": {
+          "label": "Touch sensing available",
+          "description": "True if the knobs have a working touch sensor. Without one, the device detects hand movement from position drift.",
+          "type": "boolean",
+          "writable": false,
+          "observable": false
+        },
+        "motorFault": {
+          "label": "Motor driver fault",
+          "description": "True while the motor stage reports a fault (overcurrent, overtemperature, undervoltage). All motors are off while it is set.",
+          "type": "boolean",
+          "writable": false
+        },
+        "tuning": {
+          "label": "Position controller tuning",
+          "description": "Parameters of the PD position controller shared by all channels.",
+          "sdfRef": "#/sdfData/controllerTuning"
+        }
+      },
+      "sdfEvent": {
+        "motorFault": {
+          "label": "Motor driver fault",
+          "description": "The motor stage started reporting a fault; all motors were switched off."
+        }
+      },
+      "sdfObject": {
+        "channel": {
+          "label": "Channel",
+          "description": "One channel: a motorized fader (10 kOhm linear, 100 mm travel) with a touch sensitive knob, and a mute indicator. Instances are indexed 0 to channelCount - 1.",
+          "minItems": 1,
+          "maxItems": 8,
+          "sdfRequired": ["position", "target", "mode", "mute", "moved"],
+          "sdfProperty": {
+            "position": {
+              "label": "Position",
+              "description": "Measured fader position, 0 = bottom end stop, 1023 = top end stop (after calibration).",
+              "sdfRef": "#/sdfData/faderPosition",
+              "writable": false
+            },
+            "target": {
+              "label": "Target position",
+              "description": "Position the motor drives the fader to. Writing it moves the fader. While the fader is moved by hand, the target follows the hand and writes are ignored.",
+              "sdfRef": "#/sdfData/faderPosition"
+            },
+            "mode": {
+              "label": "Control mode",
+              "description": "State of the channel's position control loop.",
+              "type": "string",
+              "sdfChoice": {
+                "idle": {
+                  "description": "Motor coasting, fader at rest."
+                },
+                "seek": {
+                  "description": "Motor drives the fader to the target."
+                },
+                "manual": {
+                  "description": "The fader is held or moved by hand; the motor coasts and the position becomes the target."
+                },
+                "direct": {
+                  "description": "Raw motor drive for a limited time (driveMotor action)."
+                },
+                "calibrate": {
+                  "description": "Calibration run in progress (calibrate action)."
+                }
+              },
+              "writable": false
+            },
+            "touched": {
+              "label": "Knob touched",
+              "description": "True while a finger is on the knob. Always false without touch sensing (see touchSensing).",
+              "type": "boolean",
+              "writable": false
+            },
+            "mute": {
+              "label": "Mute",
+              "description": "Mute state of the channel, shown by its mute indicator.",
+              "type": "boolean"
+            },
+            "motorDuty": {
+              "label": "Motor duty",
+              "description": "Duty cycle the motor is currently driven with, in per mille; the sign gives the direction, 0 = coasting.",
+              "sdfRef": "#/sdfData/motorDuty",
+              "writable": false
+            },
+            "rawPosition": {
+              "label": "Raw position",
+              "description": "Filtered sensor reading before calibration, for diagnostics.",
+              "sdfRef": "#/sdfData/rawReading",
+              "writable": false
+            },
+            "calibration": {
+              "label": "Calibration",
+              "description": "Mapping of raw readings to positions, learned by the calibrate action. Kept in RAM: lost on reset.",
+              "type": "object",
+              "properties": {
+                "rawMin": {
+                  "description": "Raw reading mapped to position 0.",
+                  "sdfRef": "#/sdfData/rawReading"
+                },
+                "rawMax": {
+                  "description": "Raw reading mapped to position 1023.",
+                  "sdfRef": "#/sdfData/rawReading"
+                },
+                "motorInverted": {
+                  "description": "True if the motor is wired reversed; the firmware compensates.",
+                  "type": "boolean"
+                },
+                "valid": {
+                  "description": "False while the defaults (full raw range) are in use.",
+                  "type": "boolean"
+                }
+              },
+              "required": ["rawMin", "rawMax", "motorInverted", "valid"],
+              "writable": false
+            }
+          },
+          "sdfAction": {
+            "calibrate": {
+              "label": "Calibrate",
+              "description": "Drive the fader into both end stops, learn the raw span and detect a reversed motor. The fader moves over its full travel. Result: calibrationDone or calibrationFailed."
+            },
+            "driveMotor": {
+              "label": "Drive motor",
+              "description": "Drive the motor directly, bypassing the position control, for bring-up and wiring checks.",
+              "sdfInputData": {
+                "type": "object",
+                "properties": {
+                  "duty": {
+                    "description": "Signed duty cycle in per mille; positive = towards the top after calibration.",
+                    "sdfRef": "#/sdfData/motorDuty"
+                  },
+                  "duration": {
+                    "description": "How long to drive the motor.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5000,
+                    "default": 200,
+                    "unit": "ms"
+                  }
+                },
+                "required": ["duty"]
+              }
+            }
+          },
+          "sdfEvent": {
+            "moved": {
+              "label": "Moved by hand",
+              "description": "The fader was moved by hand. Sent at most every 10 ms while moving, and once more with the final position when released.",
+              "sdfOutputData": {
+                "sdfRef": "#/sdfData/faderPosition"
+              }
+            },
+            "seekTimeout": {
+              "label": "Target not reached",
+              "description": "The motor could not reach the target within 1.5 s and was stopped; the target was set to the position reached.",
+              "sdfOutputData": {
+                "sdfRef": "#/sdfData/faderPosition"
+              }
+            },
+            "calibrationDone": {
+              "label": "Calibration done",
+              "description": "Calibration succeeded; the calibration property holds the new values.",
+              "sdfOutputData": {
+                "description": "Raw span between the two end stops.",
+                "sdfRef": "#/sdfData/rawReading"
+              }
+            },
+            "calibrationFailed": {
+              "label": "Calibration failed",
+              "description": "The fader moved too little during calibration (check motor wiring and supply); the previous calibration is kept.",
+              "sdfOutputData": {
+                "description": "Raw span that was measured.",
+                "sdfRef": "#/sdfData/rawReading"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "sdfData": {
+    "faderPosition": {
+      "label": "Fader position",
+      "description": "Position along the fader travel, 0 = bottom end stop, 1023 = top end stop.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1023
+    },
+    "rawReading": {
+      "label": "Raw sensor reading",
+      "description": "Position sensor reading scaled to 12 bit, before calibration.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4095
+    },
+    "motorDuty": {
+      "label": "Motor duty",
+      "description": "Signed motor duty cycle in per mille: -1000 full speed one way, 1000 full speed the other way, 0 = coast.",
+      "type": "integer",
+      "minimum": -1000,
+      "maximum": 1000
+    },
+    "controllerTuning": {
+      "label": "Controller tuning",
+      "type": "object",
+      "properties": {
+        "kp": {
+          "description": "Proportional gain: motor duty (per mille) per count of position error, times 16.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000,
+          "default": 96
+        },
+        "kd": {
+          "description": "Damping: motor duty (per mille) per count of position change within 4 ms.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000,
+          "default": 25
+        },
+        "dutyMin": {
+          "description": "Smallest duty (per mille) that still moves the fader.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 300
+        },
+        "deadband": {
+          "description": "Position error (counts) within which the target counts as reached.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 3
+        }
+      },
+      "required": ["kp", "kd", "dutyMin", "deadband"]
+    }
+  }
+}
