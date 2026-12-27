@@ -6,9 +6,6 @@ APPLICATION = mixeer
 # supports. See targets/README.md.
 BOARD ?= esp32s3-devkit
 
-# Number of motorized faders, 1..8 (each component checks its own limit)
-MIXEER_FADERS ?= 4
-
 RIOTBASE ?= $(CURDIR)/../RIOT
 
 MIXEER_TARGET_DIR := $(CURDIR)/targets/$(BOARD)
@@ -17,6 +14,11 @@ ifeq (,$(wildcard $(MIXEER_TARGET_DIR)/target.mk))
           Supported: $(notdir $(patsubst %/,%,$(dir $(wildcard $(CURDIR)/targets/*/target.mk)))))
 endif
 include $(MIXEER_TARGET_DIR)/target.mk
+
+# Fader slots, 1..8: the most faders this build drives. target.mk sets the
+# board's capacity; how many are actually connected is detected by the
+# calibration on first boot. Fewer slots only make that detection faster.
+MIXEER_FADERS ?= 4
 
 # Project specific RIOT board definitions
 EXTERNAL_BOARD_DIRS += $(CURDIR)/riot-boards
@@ -30,6 +32,7 @@ MIXEER_MOTOR     ?= drv8833
 MIXEER_POSITION  ?= adc
 MIXEER_TOUCH     ?= none
 MIXEER_MUTE_LEDS ?= none
+MIXEER_STORAGE   ?= flashpage
 
 EXTERNAL_MODULE_DIRS += $(CURDIR)/modules
 
@@ -45,6 +48,7 @@ $(eval $(call mixeer_component,motor,$(MIXEER_MOTOR)))
 $(eval $(call mixeer_component,position,$(MIXEER_POSITION)))
 $(eval $(call mixeer_component,touch,$(MIXEER_TOUCH)))
 $(eval $(call mixeer_component,mute_leds,$(MIXEER_MUTE_LEDS)))
+$(eval $(call mixeer_component,storage,$(MIXEER_STORAGE)))
 
 # Shared headers and the target's params headers are visible to all modules
 INCLUDES += -I$(CURDIR)/include -I$(MIXEER_TARGET_DIR)
@@ -60,6 +64,7 @@ USEMODULE += shell
 USEMODULE += ztimer_usec
 USEMODULE += ztimer_msec
 USEMODULE += core_mbox
+USEMODULE += checksum
 
 DEVELHELP ?= 1
 QUIET ?= 1

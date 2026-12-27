@@ -16,8 +16,19 @@
  *              becomes the target and is reported (Moved events).
  *              Released and still for a while -> Idle.
  *   Direct     raw duty for a limited time (bring-up / wiring checks).
- *   Calibrate  drive to both end stops, learn the ADC span and whether the
- *              motor is wired reversed.
+ *   Calibrate  check the input isn't floating, drive to both end stops,
+ *              learn the ADC span and whether the motor is wired reversed.
+ *              A slot whose fader doesn't move is "not connected".
+ *
+ * Fader slots: the build drives up to kNumFaders faders; which slots have
+ * one is detected by calibrating them. Slots without a usable calibration
+ * are ignored (no seeking, no hand movement events); `motor` still works on
+ * them for wiring checks.
+ *
+ * Boot: the stored calibration (storage component) is loaded and checked
+ * against the current readings. If nothing is stored, it was made for
+ * another configuration, or a reading doesn't fit, all slots are calibrated
+ * automatically and the result is stored. See README.md, "Calibration".
  *
  * All public methods are thread safe.
  */
@@ -34,12 +45,23 @@ enum class Mode : uint8_t { Idle, Seek, Manual, Direct, Calibrate };
 
 const char *to_string(Mode mode);
 
+enum class CalState : uint8_t {
+    None,       /**< not calibrated yet */
+    Ok,         /**< fader connected and calibrated */
+    Absent,     /**< nothing moved: no fader in this slot (or no motor drive) */
+    Failed,     /**< moved, but no clean sweep between two end stops */
+};
+
+const char *to_string(CalState state);
+
 /** Maps raw ADC readings to positions 0..kPosMax */
 struct Calibration {
     uint16_t raw_min = 0;
     uint16_t raw_max = kRawMax;
     bool motor_inverted = false;    /**< +duty moves the knob down */
-    bool valid = false;             /**< false: defaults, not measured */
+    CalState state = CalState::None;
+
+    bool usable() const { return state == CalState::Ok; }
 };
 
 /** Controller parameters, tunable at run time */
@@ -68,6 +90,18 @@ enum class EventType : uint16_t {
     CalDone,                /**< value = raw span */
     CalFailed,              /**< value = raw span (fader didn't move far) */
     DriverFault,            /**< motor stage reports a fault, all motors off */
+    CalAbsent,              /**< no fader in slot ch, value = its reading */
+    CalLoaded,              /**< boot: stored calibration ok, ch = faders */
+    AutoCal,                /**< boot: calibrating all slots now,
+                                 value = AutoCalReason, ch = slot (Mismatch) */
+    CalSaved,               /**< ch = connected faders, value = 0 or -errno */
+    CalErased,              /**< stored calibration erased, value = 0 or -errno */
+};
+
+enum class AutoCalReason : uint16_t {
+    NothingStored,          /**< first boot (or after `cal forget`) */
+    OtherConfig,            /**< stored for another board / fader slots */
+    Mismatch,               /**< a reading doesn't fit the stored values */
 };
 
 struct Event {
@@ -82,14 +116,25 @@ namespace faders {
  *  returns 0 or -errno */
 int start();
 
-/** Move fader @p ch to @p pos (0..kPosMax) */
-void set_target(unsigned ch, uint16_t pos);
+/** Move fader @p ch to @p pos (0..kPosMax); false if the slot has no
+ *  usable calibration (nothing connected, or not calibrated) */
+bool set_target(unsigned ch, uint16_t pos);
 
 /** Drive the motor of @p ch with @p duty for @p ms, bypassing the loop */
 void drive_direct(unsigned ch, int16_t duty, uint32_t ms);
 
-/** Start end-stop calibration of fader @p ch */
+/** Start calibration of slot @p ch; the result is stored once all
+ *  calibrations that are running have finished */
 void calibrate(unsigned ch);
+
+/** Calibrate every slot: detects which ones have a fader */
+void calibrate_all();
+
+/** Erase the stored calibration (the next boot calibrates again) */
+void forget();
+
+/** Number of connected (calibrated) faders */
+unsigned count();
 
 FaderStatus status(unsigned ch);
 

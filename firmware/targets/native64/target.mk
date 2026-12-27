@@ -7,3 +7,7 @@ MIXEER_TOUCH    ?= sim
 # RIOT's native startup has resolved the real libc free(), which crashes at
 # launch with recent glibc (cpu/native/syscalls.c).
 LINKFLAGS += -static-libstdc++
+
+# Fader slots this board has pins for (see the README); the connected ones
+# are detected on first boot
+MIXEER_FADERS ?= 8

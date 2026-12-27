@@ -2,8 +2,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <cerrno>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
+#include "checksum/crc32.h"
 #include "mbox.h"
 #include "thread.h"
 #include "ztimer.h"
@@ -12,6 +16,7 @@
 #include "mixeer/lock.hpp"
 #include "mixeer/motor.hpp"
 #include "mixeer/position.hpp"
+#include "mixeer/storage.hpp"
 #include "mixeer/touch.hpp"
 
 namespace mixeer {
@@ -24,6 +29,17 @@ const char *to_string(Mode mode)
     case Mode::Manual:    return "manual";
     case Mode::Direct:    return "direct";
     case Mode::Calibrate: return "cal";
+    }
+    return "?";
+}
+
+const char *to_string(CalState state)
+{
+    switch (state) {
+    case CalState::None:   return "not calibrated";
+    case CalState::Ok:     return "ok";
+    case CalState::Absent: return "not connected";
+    case CalState::Failed: return "FAILED";
     }
     return "?";
 }
@@ -51,6 +67,13 @@ constexpr uint32_t kCalWindowMs   = 60;     /**< stall: < kCalStallRaw per windo
 constexpr int      kCalStallRaw   = 8;
 constexpr uint32_t kCalTimeoutMs  = 2500;
 constexpr int      kCalMinSpan    = 1000;   /**< raw counts for a valid sweep */
+constexpr uint32_t kCalProbeMs    = 50;     /**< motor off: is the input floating? */
+constexpr int      kCalNoiseRaw   = 120;    /**< more peak-peak = floating input */
+constexpr int      kCalAbsentRaw  = 60;     /**< moved less = nothing connected */
+
+constexpr uint32_t kAutoCalDelayMs = 1500;  /**< boot: time to read the warning */
+constexpr uint32_t kBootCheckMs    = 64;    /**< boot: sample stored faders */
+constexpr int      kBootTolPct     = 5;     /**< boot: allowed beyond the span */
 
 /** Requests from API callers, protected by `lock` */
 struct Request {
@@ -80,16 +103,38 @@ struct Fader {
     uint16_t still_ref = 0;
     int16_t direct_duty = 0;
     uint32_t direct_until = 0;
-    uint8_t cal_phase = 0;          /**< 1: driving +, 2: driving - */
+    uint8_t cal_phase = 0;          /**< 1: probe, 2: driving +, 3: driving - */
     uint16_t cal_ref = 0;
     uint32_t cal_ref_t = 0;
     uint16_t cal_raw_a = 0;
+    uint16_t cal_lo = 0;            /**< probe: lowest / highest reading */
+    uint16_t cal_hi = 0;
+    uint16_t cal_start = 0;         /**< reading at the start of the sweep */
+    bool cal_timed_out = false;     /**< a phase ended without an end stop */
+};
+
+/** Stored calibration record (storage component), version in fingerprint() */
+struct Record {
+    uint32_t fingerprint;
+    uint8_t slots;
+    uint8_t reserved[3];
+    struct {
+        uint16_t raw_min;
+        uint16_t raw_max;
+        uint8_t state;
+        uint8_t motor_inverted;
+        uint8_t reserved[2];
+    } fader[kMaxFaders];
 };
 
 mutex_t lock = MUTEX_INIT;
 Request requests[kNumFaders];       /* lock */
 FaderStatus published[kNumFaders];  /* lock */
 Tuning tune;                        /* lock */
+uint32_t forget_gen = 0;            /* lock */
+
+uint8_t cal_session = 0;            /**< slots calibrating, control thread only */
+bool cal_save = false;              /**< session over: store the result */
 
 Fader state[kNumFaders];            /* control thread only */
 
@@ -149,6 +194,44 @@ void enter_manual(Fader &f, uint16_t pos, uint32_t now)
     f.still_ref = pos;
 }
 
+void begin_cal(unsigned ch, Fader &f, uint16_t raw, uint32_t now)
+{
+    enter(f, Mode::Calibrate, now);
+    f.cal_phase = 1;
+    f.cal_lo = raw;
+    f.cal_hi = raw;
+    cal_session |= 1u << ch;
+}
+
+/** Calibration of @p ch is over: apply @p state, report, back to Idle */
+void end_cal(unsigned ch, Fader &f, const Request &r, CalState state,
+             uint16_t raw, int span, uint32_t now)
+{
+    if (state == CalState::Ok) {
+        int margin = span / 100;    /* make sure 0 and kPosMax are reachable */
+        uint16_t lo = f.cal_raw_a < raw ? f.cal_raw_a : raw;
+        uint16_t hi = f.cal_raw_a < raw ? raw : f.cal_raw_a;
+        f.cal = Calibration{ uint16_t(lo + margin), uint16_t(hi - margin),
+                             f.cal_raw_a < raw, CalState::Ok };
+        post(EventType::CalDone, ch, span);
+    }
+    else {
+        f.cal = Calibration{};
+        f.cal.state = state;
+        post(state == CalState::Absent ? EventType::CalAbsent : EventType::CalFailed,
+             ch, state == CalState::Absent ? raw : span);
+    }
+    f.cal_phase = 0;
+    f.target = normalize(raw, f.cal);
+    f.seen_target_gen = r.target_gen;
+    enter(f, Mode::Idle, now);
+
+    cal_session &= ~(1u << ch);
+    if (cal_session == 0) {
+        cal_save = true;
+    }
+}
+
 /** One state machine step; returns the motor duty and whether it is in
  *  raw bridge direction (calibration) instead of "positive = up". */
 int16_t step(unsigned ch, Fader &f, const Request &r, const Tuning &t,
@@ -160,10 +243,7 @@ int16_t step(unsigned ch, Fader &f, const Request &r, const Tuning &t,
     /* requests that preempt whatever the fader is doing */
     if (r.cal_gen != f.seen_cal_gen) {
         f.seen_cal_gen = r.cal_gen;
-        enter(f, Mode::Calibrate, now);
-        f.cal_phase = 1;
-        f.cal_ref = raw;
-        f.cal_ref_t = now;
+        begin_cal(ch, f, raw, now);
     }
     else if (r.direct_gen != f.seen_direct_gen) {
         f.seen_direct_gen = r.direct_gen;
@@ -174,6 +254,9 @@ int16_t step(unsigned ch, Fader &f, const Request &r, const Tuning &t,
 
     switch (f.mode) {
     case Mode::Idle:
+        if (!f.cal.usable()) {
+            return 0;       /* nothing (known) connected: ignore the input */
+        }
         if (r.target_gen != f.seen_target_gen) {
             f.seen_target_gen = r.target_gen;
             f.target = r.target;
@@ -245,20 +328,44 @@ int16_t step(unsigned ch, Fader &f, const Request &r, const Tuning &t,
 
     case Mode::Calibrate: {
         raw_dir = true;
+        uint32_t in_phase = now - f.since;
+
+        if (f.cal_phase == 1) {
+            /* motor off: a floating (unconnected) ADC input is noisy */
+            f.cal_lo = raw < f.cal_lo ? raw : f.cal_lo;
+            f.cal_hi = raw > f.cal_hi ? raw : f.cal_hi;
+            if (in_phase < kCalProbeMs) {
+                return 0;
+            }
+            if (f.cal_hi - f.cal_lo > kCalNoiseRaw) {
+                end_cal(ch, f, r, CalState::Absent, raw, 0, now);
+                return 0;
+            }
+            f.cal_phase = 2;
+            f.since = now;
+            f.cal_ref = raw;
+            f.cal_ref_t = now;
+            f.cal_start = raw;
+            f.cal_timed_out = false;
+            return kCalDuty;
+        }
+
         bool stalled = false;
-        if (now - f.since >= kCalMinMs && now - f.cal_ref_t >= kCalWindowMs) {
+        if (in_phase >= kCalMinMs && now - f.cal_ref_t >= kCalWindowMs) {
             stalled = std::abs(int(raw) - int(f.cal_ref)) < kCalStallRaw;
             f.cal_ref = raw;
             f.cal_ref_t = now;
         }
-        stalled |= now - f.since > kCalTimeoutMs;
-
-        if (!stalled) {
-            return f.cal_phase == 1 ? kCalDuty : -kCalDuty;
+        if (in_phase > kCalTimeoutMs) {
+            stalled = true;
+            f.cal_timed_out = true;     /* never came to rest at an end stop */
         }
-        if (f.cal_phase == 1) {
+        if (!stalled) {
+            return f.cal_phase == 2 ? kCalDuty : -kCalDuty;
+        }
+        if (f.cal_phase == 2) {
             f.cal_raw_a = raw;
-            f.cal_phase = 2;
+            f.cal_phase = 3;
             f.since = now;
             f.cal_ref = raw;
             f.cal_ref_t = now;
@@ -267,29 +374,134 @@ int16_t step(unsigned ch, Fader &f, const Request &r, const Tuning &t,
 
         /* both end stops reached */
         int span = std::abs(int(f.cal_raw_a) - int(raw));
-        if (span < kCalMinSpan) {
-            post(EventType::CalFailed, ch, span);
+        int moved = std::abs(int(f.cal_raw_a) - int(f.cal_start));
+        moved = span > moved ? span : moved;
+        CalState result = CalState::Ok;
+        if (f.cal_timed_out || span < kCalMinSpan) {
+            result = moved < kCalAbsentRaw ? CalState::Absent : CalState::Failed;
         }
-        else {
-            int margin = span / 100;    /* make sure 0 and kPosMax are reachable */
-            f.cal.raw_min = (f.cal_raw_a < raw ? f.cal_raw_a : raw) + margin;
-            f.cal.raw_max = (f.cal_raw_a < raw ? raw : f.cal_raw_a) - margin;
-            f.cal.motor_inverted = f.cal_raw_a < raw;
-            f.cal.valid = true;
-            post(EventType::CalDone, ch, span);
-        }
-        f.cal_phase = 0;
-        f.target = normalize(raw, f.cal);
-        f.seen_target_gen = r.target_gen;
-        enter(f, Mode::Idle, now);
+        end_cal(ch, f, r, result, raw, span, now);
         return 0;
     }
     }
     return 0;
 }
 
+/** Identifies what a stored record is valid for; "v1" is the record layout */
+uint32_t fingerprint()
+{
+    char id[96];
+    int n = snprintf(id, sizeof(id), "mixeer-cal-v1 %s %s %s %u", RIOT_BOARD,
+                     motor::name(), position::name(), kNumFaders);
+    return crc32(id, n > 0 ? size_t(n) : 0);
+}
+
+int storage_state = -ENODEV;        /**< storage::init() result */
+
+/** Store the calibration of all slots */
+void store()
+{
+    /* a flash erase can stall the CPU for ~100 ms: don't leave motors running */
+    for (unsigned ch = 0; ch < kNumFaders; ch++) {
+        motor::drive(ch, 0);
+    }
+
+    Record rec;
+    memset(&rec, 0, sizeof(rec));
+    rec.fingerprint = fingerprint();
+    rec.slots = kNumFaders;
+    unsigned connected = 0;
+    for (unsigned ch = 0; ch < kNumFaders; ch++) {
+        const Calibration &c = state[ch].cal;
+        rec.fader[ch].raw_min = c.raw_min;
+        rec.fader[ch].raw_max = c.raw_max;
+        rec.fader[ch].state = uint8_t(c.state);
+        rec.fader[ch].motor_inverted = c.motor_inverted;
+        connected += c.usable();
+    }
+
+    int res = storage_state;
+    if (res == 0) {
+        /* nothing found (all unplugged?): keep what is stored, retry next boot */
+        res = connected ? storage::save(&rec, sizeof(rec)) : -ENODEV;
+    }
+    post(EventType::CalSaved, connected, uint16_t(-res));
+}
+
+/** Load the stored calibration and check it against the faders.
+ *  Returns true if every slot needs a fresh calibration. */
+bool boot()
+{
+    storage_state = storage::init();
+
+    Record rec;
+    int res = storage_state;
+    if (res == 0) {
+        res = storage::load(&rec, sizeof(rec));
+    }
+
+    AutoCalReason reason = AutoCalReason::NothingStored;
+    unsigned bad_ch = 0;
+    if (res == 0 && rec.fingerprint == fingerprint() && rec.slots == kNumFaders) {
+        for (unsigned ch = 0; ch < kNumFaders; ch++) {
+            const auto &r = rec.fader[ch];
+            CalState st = r.state <= uint8_t(CalState::Failed) ? CalState(r.state)
+                                                               : CalState::None;
+            state[ch].cal = Calibration{ r.raw_min, r.raw_max,
+                                         r.motor_inverted != 0, st };
+        }
+
+        /* the stored faders must still read like faders within their span */
+        uint16_t lo[kNumFaders], hi[kNumFaders];
+        for (unsigned ch = 0; ch < kNumFaders; ch++) {
+            lo[ch] = hi[ch] = position::read_raw(ch);
+        }
+        uint32_t t0 = ztimer_now(ZTIMER_MSEC);
+        while (ztimer_now(ZTIMER_MSEC) - t0 < kBootCheckMs) {
+            ztimer_sleep(ZTIMER_MSEC, 1);
+            for (unsigned ch = 0; ch < kNumFaders; ch++) {
+                uint16_t v = position::read_raw(ch);
+                lo[ch] = v < lo[ch] ? v : lo[ch];
+                hi[ch] = v > hi[ch] ? v : hi[ch];
+            }
+        }
+        bool fits = true;
+        for (unsigned ch = 0; ch < kNumFaders && fits; ch++) {
+            const Calibration &c = state[ch].cal;
+            if (!c.usable()) {
+                continue;
+            }
+            int tol = (c.raw_max - c.raw_min) * (kBootTolPct + 1) / 100;
+            fits = hi[ch] - lo[ch] <= kCalNoiseRaw &&
+                   lo[ch] + tol >= c.raw_min && hi[ch] <= c.raw_max + tol;
+            bad_ch = ch;
+        }
+        if (fits) {
+            unsigned n = 0;
+            for (unsigned ch = 0; ch < kNumFaders; ch++) {
+                n += state[ch].cal.usable();
+            }
+            post(EventType::CalLoaded, n, 0);
+            return false;
+        }
+        reason = AutoCalReason::Mismatch;
+    }
+    else if (res == 0 || res == -EINVAL) {
+        reason = AutoCalReason::OtherConfig;
+    }
+
+    for (unsigned ch = 0; ch < kNumFaders; ch++) {
+        state[ch].cal = Calibration{};
+    }
+    post(EventType::AutoCal, bad_ch, uint16_t(reason));
+    ztimer_sleep(ZTIMER_MSEC, kAutoCalDelayMs);
+    return true;
+}
+
 void *control_thread(void *)
 {
+    bool auto_cal = boot();
+
     uint32_t now = ztimer_now(ZTIMER_MSEC);
     for (unsigned ch = 0; ch < kNumFaders; ch++) {
         Fader &f = state[ch];
@@ -305,6 +517,7 @@ void *control_thread(void *)
     }
 
     bool fault_before = false;
+    uint32_t seen_forget_gen = 0;
     uint32_t last = ztimer_now(ZTIMER_USEC);
 
     while (true) {
@@ -313,12 +526,14 @@ void *control_thread(void *)
 
         Request req[kNumFaders];
         Tuning t;
+        uint32_t fgen;
         {
             Lock l(lock);
             for (unsigned ch = 0; ch < kNumFaders; ch++) {
                 req[ch] = requests[ch];
             }
             t = tune;
+            fgen = forget_gen;
         }
 
         bool fault = motor::fault();
@@ -339,6 +554,9 @@ void *control_thread(void *)
             f.hist_idx = (f.hist_idx + 1) % kVelTicks;
             bool touched = touch::touched(ch);
 
+            if (auto_cal) {
+                begin_cal(ch, f, raw, now);
+            }
             bool raw_dir;
             int16_t duty = step(ch, f, req[ch], t, raw, pos, vel, touched, now,
                                 raw_dir);
@@ -348,6 +566,20 @@ void *control_thread(void *)
             motor::drive(ch, (f.cal.motor_inverted && !raw_dir) ? -duty : duty);
 
             st[ch] = FaderStatus{ f.mode, raw, pos, f.target, duty, touched, f.cal };
+        }
+        auto_cal = false;
+
+        if (cal_save) {
+            cal_save = false;
+            store();
+        }
+        if (fgen != seen_forget_gen) {
+            seen_forget_gen = fgen;
+            for (unsigned ch = 0; ch < kNumFaders; ch++) {
+                motor::drive(ch, 0);
+            }
+            int res = storage_state == 0 ? storage::erase() : storage_state;
+            post(EventType::CalErased, 0, uint16_t(-res));
         }
 
         Lock l(lock);
@@ -377,14 +609,18 @@ int start()
     return 0;
 }
 
-void set_target(unsigned ch, uint16_t pos)
+bool set_target(unsigned ch, uint16_t pos)
 {
     if (ch >= kNumFaders) {
-        return;
+        return false;
     }
     Lock l(lock);
+    if (!published[ch].cal.usable()) {
+        return false;
+    }
     requests[ch].target = pos > kPosMax ? kPosMax : pos;
     requests[ch].target_gen++;
+    return true;
 }
 
 void drive_direct(unsigned ch, int16_t duty, uint32_t ms)
@@ -412,6 +648,30 @@ void calibrate(unsigned ch)
     }
     Lock l(lock);
     requests[ch].cal_gen++;
+}
+
+void calibrate_all()
+{
+    Lock l(lock);
+    for (auto &r : requests) {
+        r.cal_gen++;
+    }
+}
+
+void forget()
+{
+    Lock l(lock);
+    forget_gen++;
+}
+
+unsigned count()
+{
+    Lock l(lock);
+    unsigned n = 0;
+    for (const auto &st : published) {
+        n += st.cal.usable();
+    }
+    return n;
 }
 
 FaderStatus status(unsigned ch)

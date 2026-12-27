@@ -15,11 +15,20 @@
     "Mixeer": {
       "label": "Mixeer",
       "description": "Motorized fader controller. The number of channels is fixed at build time (MIXEER_FADERS).",
-      "sdfRequired": ["#/sdfThing/Mixeer/sdfObject/channel", "channelCount"],
+      "sdfRequired": ["#/sdfThing/Mixeer/sdfObject/channel", "channelCount", "slotCount"],
       "sdfProperty": {
         "channelCount": {
-          "label": "Channel count",
-          "description": "Number of fader channels of this device (MIXEER_FADERS).",
+          "label": "Connected faders",
+          "description": "Number of connected faders, detected by calibration. The build drives up to slotCount fader slots.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8,
+          "writable": false,
+          "observable": false
+        },
+        "slotCount": {
+          "label": "Fader slots",
+          "description": "Number of fader slots the firmware drives (MIXEER_FADERS); each may or may not have a fader connected.",
           "type": "integer",
           "minimum": 1,
           "maximum": 8,
@@ -53,9 +62,13 @@
             "muteLeds": {
               "description": "Mute indicator driver (MIXEER_MUTE_LEDS), e.g. none.",
               "type": "string"
+            },
+            "storage": {
+              "description": "Calibration storage (MIXEER_STORAGE), e.g. flashpage, none.",
+              "type": "string"
             }
           },
-          "required": ["motor", "position", "touch", "muteLeds"],
+          "required": ["motor", "position", "touch", "muteLeds", "storage"],
           "writable": false,
           "observable": false
         },
@@ -78,16 +91,64 @@
           "sdfRef": "#/sdfData/controllerTuning"
         }
       },
+      "sdfAction": {
+        "calibrateAll": {
+          "label": "Detect and calibrate all faders",
+          "description": "Calibrate every fader slot at once, which detects the slots that have a fader, then store the result. Runs automatically at boot when nothing usable is stored. All faders move over their full travel."
+        },
+        "forgetCalibration": {
+          "label": "Forget calibration",
+          "description": "Erase the stored calibration; the next boot detects and calibrates all faders again."
+        }
+      },
       "sdfEvent": {
         "motorFault": {
           "label": "Motor driver fault",
           "description": "The motor stage started reporting a fault; all motors were switched off."
+        },
+        "autoCalibration": {
+          "label": "Automatic calibration",
+          "description": "Boot: the stored calibration is missing or doesn't fit, so all slots are being calibrated now (faders move).",
+          "sdfOutputData": {
+            "type": "string",
+            "sdfChoice": {
+              "nothingStored": {
+                "description": "First boot, or after forgetCalibration."
+              },
+              "otherConfiguration": {
+                "description": "Stored for another board, other components or another number of slots."
+              },
+              "mismatch": {
+                "description": "A stored fader doesn't read like itself any more: the hardware changed."
+              }
+            }
+          }
+        },
+        "calibrationStored": {
+          "label": "Calibration stored",
+          "description": "A calibration run finished and its result was stored, or could not be (then it is lost on reset).",
+          "sdfOutputData": {
+            "type": "object",
+            "properties": {
+              "connected": {
+                "description": "Number of connected faders.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              },
+              "stored": {
+                "description": "False if storing failed or no fader was found.",
+                "type": "boolean"
+              }
+            },
+            "required": ["connected", "stored"]
+          }
         }
       },
       "sdfObject": {
         "channel": {
           "label": "Channel",
-          "description": "One channel: a motorized fader (10 kOhm linear, 100 mm travel) with a touch sensitive knob, and a mute indicator. Instances are indexed 0 to channelCount - 1.",
+          "description": "One channel: a motorized fader (10 kOhm linear, 100 mm travel) with a touch sensitive knob, and a mute indicator. Instances are the fader slots, indexed 0 to slotCount - 1; only slots whose calibration state is ok take part (seeking, movement reports).",
           "minItems": 1,
           "maxItems": 8,
           "sdfRequired": ["position", "target", "mode", "mute", "moved"],
@@ -100,7 +161,7 @@
             },
             "target": {
               "label": "Target position",
-              "description": "Position the motor drives the fader to. Writing it moves the fader. While the fader is moved by hand, the target follows the hand and writes are ignored.",
+              "description": "Position the motor drives the fader to. Writing it moves the fader. While the fader is moved by hand, the target follows the hand and writes are ignored. Not accepted for slots whose calibration state isn't ok.",
               "sdfRef": "#/sdfData/faderPosition"
             },
             "mode": {
@@ -151,7 +212,7 @@
             },
             "calibration": {
               "label": "Calibration",
-              "description": "Mapping of raw readings to positions, learned by the calibrate action. Kept in RAM: lost on reset.",
+              "description": "Result of the last calibration of this slot, loaded from storage at boot: maps raw readings to positions and tells whether a fader is connected.",
               "type": "object",
               "properties": {
                 "rawMin": {
@@ -166,19 +227,33 @@
                   "description": "True if the motor is wired reversed; the firmware compensates.",
                   "type": "boolean"
                 },
-                "valid": {
-                  "description": "False while the defaults (full raw range) are in use.",
-                  "type": "boolean"
+                "state": {
+                  "description": "Outcome of the calibration of this slot.",
+                  "type": "string",
+                  "sdfChoice": {
+                    "none": {
+                      "description": "Not calibrated yet."
+                    },
+                    "ok": {
+                      "description": "Fader connected and calibrated."
+                    },
+                    "notConnected": {
+                      "description": "Nothing moved: no fader in this slot."
+                    },
+                    "failed": {
+                      "description": "The fader moved but didn't sweep cleanly between two end stops."
+                    }
+                  }
                 }
               },
-              "required": ["rawMin", "rawMax", "motorInverted", "valid"],
+              "required": ["rawMin", "rawMax", "motorInverted", "state"],
               "writable": false
             }
           },
           "sdfAction": {
             "calibrate": {
               "label": "Calibrate",
-              "description": "Drive the fader into both end stops, learn the raw span and detect a reversed motor. The fader moves over its full travel. Result: calibrationDone or calibrationFailed."
+              "description": "Calibrate this slot: check for a floating input, drive into both end stops, learn the raw span and detect a reversed motor, then store the result. The fader moves over its full travel. Result: calibrationDone, calibrationFailed or notConnected."
             },
             "driveMotor": {
               "label": "Drive motor",
@@ -231,6 +306,14 @@
               "description": "The fader moved too little during calibration (check motor wiring and supply); the previous calibration is kept.",
               "sdfOutputData": {
                 "description": "Raw span that was measured.",
+                "sdfRef": "#/sdfData/rawReading"
+              }
+            },
+            "notConnected": {
+              "label": "No fader",
+              "description": "Calibration found no fader in this slot: the reading didn't move, or the input floats.",
+              "sdfOutputData": {
+                "description": "The slot's reading.",
                 "sdfRef": "#/sdfData/rawReading"
               }
             }

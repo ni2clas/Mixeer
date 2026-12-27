@@ -37,6 +37,16 @@ inline constexpr int64_t kLagUs = 15000;
 inline constexpr int32_t kNoise = 3;
 
 /** Fader 1's motor is wired backwards, calibration must detect that */
+/** Which slots have a fader, to exercise the detection: the first empty
+ *  slot reads a steady 0 (like a pull-down), the next one floats (noise) */
+inline constexpr std::array<bool, kMaxFaders> kConnected = {
+    true, true, true, true, true, true, false, false,
+};
+
+/** Simulated floating ADC input: uniform noise in this range */
+inline constexpr int32_t kFloatLow = 1200;
+inline constexpr int32_t kFloatHigh = 2800;
+
 inline constexpr std::array<bool, kMaxFaders> kInverted = {
     false, true, false, false, false, false, false, false,
 };

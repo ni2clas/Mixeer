@@ -5,7 +5,7 @@ about a board:
 
 | File | Purpose |
 |------|---------|
-| `target.mk` | **required**. Default components (`MIXEER_MOTOR ?= ...`) and extra build flags |
+| `target.mk` | **required**. Default components (`MIXEER_MOTOR ?= ...`), the number of fader slots the board has pins for (`MIXEER_FADERS ?= n`) and extra build flags |
 | `<module>_params.h[pp]` | pins and settings for one component implementation, e.g. `motor_drv8833_params.hpp`, `position_adc_params.hpp` |
 | `periph_override.h` | optional, ESP32x: override RIOT's `#ifndef`-guarded peripheral pins (force-included by `target.mk`) |
 | `README.md` | pin table and wiring notes |
@@ -21,5 +21,10 @@ another one stops the build with
    definition in `riot-boards/<name>/` (see `mixeer-nrf52840dk`) and use that name.
 2. Write `target.mk` and the params headers of the components you use (copy
    from a similar target).
-3. Build: `make -C firmware BOARD=<name> MIXEER_FADERS=<n>`. Each component
-   checks at compile time that its params cover `MIXEER_FADERS`.
+3. Build: `make -C firmware BOARD=<name>`. Each component checks at compile
+   time that its params cover `MIXEER_FADERS`.
+4. Calibration storage: `storage_flashpage` uses the last two flash pages
+   unless the target has a `storage_flashpage_params.hpp` with
+   `inline constexpr unsigned kPages[2]` (namespace
+   `mixeer::storage_flashpage`). On a board without `periph_flashpage`, set
+   `MIXEER_STORAGE ?= none` in `target.mk`.

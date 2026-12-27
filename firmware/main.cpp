@@ -20,15 +20,17 @@
 #include "mixeer/mute_leds.hpp"
 #include "mixeer/position.hpp"
 #include "mixeer/shell_cmds.hpp"
+#include "mixeer/storage.hpp"
 #include "mixeer/touch.hpp"
 
 using namespace mixeer;
 
 int main()
 {
-    printf("Mixeer on %s: %u fader(s)\n", RIOT_BOARD, kNumFaders);
-    printf("components: motor=%s position=%s touch=%s mute_leds=%s\n",
-           motor::name(), position::name(), touch::name(), mute_leds::name());
+    printf("Mixeer on %s: %u fader slot(s)\n", RIOT_BOARD, kNumFaders);
+    printf("components: motor=%s position=%s touch=%s mute_leds=%s storage=%s\n",
+           motor::name(), position::name(), touch::name(), mute_leds::name(),
+           storage::name());
 
     if (touch::init() != 0) {
         puts("touch: init failed");
@@ -45,7 +47,7 @@ int main()
         printf("faders: init failed (%d)\n", res);
     }
     else {
-        puts("faders: running. Run 'cal all' once to learn the end stops.");
+        puts("faders: running");
     }
 
     start_reporter();

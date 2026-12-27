@@ -38,7 +38,7 @@ void integrate(unsigned ch)
     int64_t dt = now - f.last_us;
     f.last_us = now;
 
-    int16_t duty = kInverted[ch] ? -f.duty : f.duty;
+    int16_t duty = !kConnected[ch] ? 0 : (kInverted[ch] ? -f.duty : f.duty);
     int32_t mag = std::abs(duty);
     int32_t vel_target = 0;
     if (!f.touched && mag > kStictionDuty) {
@@ -79,6 +79,18 @@ void init()
 
 uint16_t read_raw(unsigned ch)
 {
+    if (!kConnected[ch]) {
+        /* empty slot: alternate between a pulled-down and a floating input */
+        unsigned empty_before = 0;
+        for (unsigned i = 0; i < ch; i++) {
+            empty_before += !kConnected[i];
+        }
+        if (empty_before % 2 == 0) {
+            return 0;
+        }
+        return kFloatLow + rand() % (kFloatHigh - kFloatLow + 1);
+    }
+
     unsigned state = irq_disable();
     integrate(ch);
     int32_t raw = faders[ch].pos_milli / 1000;

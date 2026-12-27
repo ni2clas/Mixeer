@@ -16,11 +16,14 @@ Boards and hardware components are interchangeable at compile time:
 ```sh
 make -C firmware BOARD=<target> MIXEER_FADERS=<1..8> \
      MIXEER_MOTOR=<drv8833|riot|sim> MIXEER_POSITION=<adc|sim> \
-     MIXEER_TOUCH=<none|sim> MIXEER_MUTE_LEDS=<none>
+     MIXEER_TOUCH=<none|sim> MIXEER_MUTE_LEDS=<none> \
+     MIXEER_STORAGE=<flashpage|none>
 ```
 
-Each target sets sensible defaults, so usually only `BOARD` and
-`MIXEER_FADERS` are needed. See [targets/](firmware/targets/README.md) and
+Each target sets sensible defaults, so usually only `BOARD` is needed.
+`MIXEER_FADERS` is the number of fader *slots* and defaults to what the
+board has pins for; which slots have a fader is detected on first boot
+(see [Calibration](#calibration)). See [targets/](firmware/targets/README.md) and
 [modules/](firmware/modules/README.md) for how to add boards and components.
 
 ## Getting started
@@ -29,9 +32,9 @@ Each target sets sensible defaults, so usually only `BOARD` and
 nix-shell     # toolchains, esptool, openocd, ...; fetches RIOT 2026.10 on first run
 
 make -C firmware BOARD=native64 all term                  # simulator, no hardware
-make -C firmware BOARD=esp32s3-devkit MIXEER_FADERS=8 flash term
-make -C firmware BOARD=mixeer-nrf52840dk MIXEER_FADERS=4 flash term
-make -C firmware BOARD=esp32-wroom-32 MIXEER_FADERS=6 flash term
+make -C firmware BOARD=esp32s3-devkit flash term
+make -C firmware BOARD=mixeer-nrf52840dk flash term
+make -C firmware BOARD=esp32-wroom-32 flash term
 ```
 
 | `BOARD`             | Hardware                     | Motor drivers | Max faders | Pin map |
@@ -66,10 +69,63 @@ per motor, so pins run out at 4.
 
 Fader `2k` uses bridge A of DRV8833 `#k`, fader `2k+1` bridge B.
 
-The motor polarity and the pot orientation don't matter. `cal` drives each
-fader into both end stops, learns the raw ADC span and detects a reversed
-motor. Calibration is kept in RAM only for now, so run `cal all` after
-every reset.
+The motor polarity and the pot orientation don't matter: calibration
+learns both. Faders can go into any slots; unused slots can stay empty.
+Optionally, a 100 kΩ–1 MΩ pull-down from each wiper input to GND makes an
+empty slot read a steady 0, which is detected faster than a floating input.
+
+## Calibration
+
+Calibration drives a fader into both end stops and learns three things:
+the raw ADC reading at each end and whether the motor is wired reversed.
+It also tells whether a slot has a fader at all.
+
+**First boot.** If nothing is stored, the firmware warns, waits 1.5 s and
+calibrates every slot at once (all faders travel end to end, ~2 s):
+
+1. *probe*: motor off for 50 ms. A noisy reading (more than 120 raw counts
+   peak-peak) is an unconnected, floating input: **not connected**.
+2. *sweep*: drive one way, then the other, each until the reading stops
+   changing (an end stop). Hardly any movement: **not connected**. Movement
+   but no clean stop at two ends 1000+ counts apart: **FAILED** (check the
+   motor wiring and supply).
+3. The result of all slots is stored in flash (`MIXEER_STORAGE=flashpage`,
+   two alternating flash pages with a checksum, so a power cut while saving
+   keeps the previous record).
+
+Slots that aren't connected are ignored: no seeking, no hand movement
+events. `motor` still works on them, for wiring checks.
+
+**Every later boot** loads the stored calibration, without moving anything,
+and checks for 64 ms that every stored fader reads like itself: steady, and
+within its span plus 5 %. All slots are calibrated again automatically if
+
+- nothing is stored (first boot, or after `cal forget`),
+- the record is for another configuration (board, motor or position
+  component, number of slots, or record layout), or
+- a stored fader doesn't fit (removed, rewired, swapped with a pot of
+  another span, wiper broken).
+
+**How often is calibration needed?** Not periodically. What it measures
+doesn't wear or drift noticeably: the pot's end readings are fixed by the
+part and the wiring, and the motor direction by the wiring. The 1 % margin
+calibration leaves at both ends absorbs small drift; it would only make a
+fader reach 0 or 1023 a little before its end stop. Calibrate again when:
+
+- the hardware changed: the boot check catches removed, rewired or swapped
+  faders, but **not a fader added to an empty slot** (that can't be seen
+  without moving it): run `cal all` after adding faders.
+- the supply of the ESP32 changed noticeably: its ADC measures against an
+  internal reference, not against 3V3, so a different 3V3 level (another
+  regulator, battery) shifts every reading by the same factor.
+
+Reflashing the firmware keeps the calibration on the ESP32 boards, whose
+flashpage region lies outside the firmware image. On the nRF52840 DK it
+uses the last two flash pages, which a full chip erase clears.
+
+`cal <ch>` recalibrates one slot, `cal all` detects and recalibrates all
+slots, and both store the result. `cal forget` erases the stored record, so
+the next boot calibrates again.
 
 ### Motor drive
 
@@ -86,13 +142,14 @@ position loop absorbs it.
 | `status` | mode, raw ADC, position, target, duty, touch, calibration of every fader |
 | `set <ch\|all> <0..1023>` | move fader(s) |
 | `motor <ch> <-1000..1000> [ms]` | raw motor drive, default 200 ms; check wiring with this first |
-| `cal <ch\|all>` | calibrate end stops (**faders move to both ends**) |
+| `cal <ch\|all\|forget>` | calibrate and store (**faders move to both ends**); `all` also detects the connected faders; `forget` erases the stored calibration |
 | `tune [kp_x16 kd duty_min deadband]` | show / change the position controller |
 | `watch on\|off` | print `moved <ch> <pos>` while a fader is moved by hand |
 | `sim touch <ch> <0\|1>`, `sim move <ch> <pos>` | native64 only (added by `fader_sim`): act as the user's hand |
 
-Suggested first run on real hardware: `motor 0 800 150` (does it move,
-and does it move fader 0?), `cal 0`, `set 0 512`. If seeks stop short with
+On first boot the faders calibrate by themselves (see above). Suggested
+checks on new hardware: `status` (which slots were found?), `motor 0 800 150`
+(does it move fader 0?), `set 0 512`. If seeks stop short with
 "target not reached", raise `duty_min`; if they overshoot, lower it or adjust
 `kp_x16` / `kd`. Adafruit 5466 faders on a 5 V motor supply need about
 duty 800-900 to move at all (less in the reverse direction), which is why
@@ -109,12 +166,15 @@ firmware/
   shell_cmds.cpp         bring-up shell + event printer
   include/mixeer/        shared config + component interfaces:
                            motor.hpp  position.hpp  touch.hpp  mute_leds.hpp
+                           storage.hpp
   modules/               component implementations, one RIOT module each:
     motor_drv8833/         TI DRV8833 (PWM on IN1, GPIO on IN2)
     motor_riot/            RIOT motor_driver (L298N, L293D, TB6612, ...)
     position_adc/          pot wiper on an MCU ADC input
     touch_none/            PLACEHOLDER: no touch sensor
     mute_leds_none/        PLACEHOLDER: stores the LED state only
+    storage_flashpage/     calibration in internal flash (periph_flashpage)
+    storage_none/          no persistence: calibrate on every boot
     fader_sim/ + motor_sim/ position_sim/ touch_sim/   simulator (native64)
   targets/<BOARD>/       per board: target.mk + params header per component
   riot-boards/           RIOT board definitions not in RIOT
@@ -153,6 +213,9 @@ A new `firmware/targets/<board>` must get entries in `CONFIGS` of
 - [ ] Touch sensing (CAP1188 / MPR121 / ...) as `modules/touch_<chip>`
 - [ ] Mute LED driver (I2C expander / 74HC595 / touch IC LED outputs) as
       `modules/mute_leds_<chip>`
-- [ ] Store calibration in flash
+- [x] Store calibration in flash
+- [ ] Runtime self-check: recalibrate a fader whose seeks keep failing or
+      that moves the wrong way
+- [ ] Store the controller tuning (`tune`) too
 - [ ] Tune the controller on real faders
 - [ ] Host protocol + Linux companion app

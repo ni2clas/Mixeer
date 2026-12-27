@@ -2,3 +2,7 @@
 # see README.md for the pin map
 MIXEER_MOTOR    ?= drv8833
 MIXEER_POSITION ?= adc
+
+# Fader slots this board has pins for (see the README); the connected ones
+# are detected on first boot
+MIXEER_FADERS ?= 8

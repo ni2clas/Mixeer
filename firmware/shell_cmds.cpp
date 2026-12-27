@@ -9,7 +9,8 @@
  *   status                      table of all faders
  *   set <ch|all> <0..1023>      move fader(s)
  *   motor <ch> <duty> [ms]      raw motor drive, duty -1000..1000 (default 200 ms)
- *   cal <ch|all>                calibrate end stops (faders will move!)
+ *   cal <ch|all|forget>         calibrate (faders will move!) and store;
+ *                               all = also detect the connected faders
  *   tune [kp_x16 kd dmin dband] show / set controller parameters
  *   watch <on|off>              print hand movements
  *
@@ -59,14 +60,20 @@ Range parse_channels(const char *s)
 
 int cmd_status(int, char **)
 {
+    printf("%u of %u fader slots connected\n", faders::count(), kNumFaders);
     puts("ch mode    raw   pos  tgt   duty touch calibration");
     for (unsigned ch = 0; ch < kNumFaders; ch++) {
         FaderStatus s = faders::status(ch);
-        printf("%2u %-6s %4u  %4u %4u  %5d  %-3s  %u..%u%s%s\n", ch,
+        printf("%2u %-6s %4u  %4u %4u  %5d  %-3s  ", ch,
                to_string(s.mode), s.raw, s.pos, s.target, s.duty,
-               s.touched ? "yes" : "no", s.cal.raw_min, s.cal.raw_max,
-               s.cal.motor_inverted ? " motor-inverted" : "",
-               s.cal.valid ? "" : " (default)");
+               s.touched ? "yes" : "no");
+        if (s.cal.usable()) {
+            printf("%u..%u%s\n", s.cal.raw_min, s.cal.raw_max,
+                   s.cal.motor_inverted ? " motor-inverted" : "");
+        }
+        else {
+            puts(to_string(s.cal.state));
+        }
     }
     if (motor::fault()) {
         puts("motor driver FAULT active");
@@ -82,8 +89,12 @@ int cmd_set(int argc, char **argv)
         return 1;
     }
     Range r = parse_channels(argv[1]);
+    bool single = r.end - r.begin == 1;
     for (unsigned ch = r.begin; ch < r.end; ch++) {
-        faders::set_target(ch, pos);
+        if (!faders::set_target(ch, pos) && single) {
+            printf("fader %u: %s\n", ch, to_string(faders::status(ch).cal.state));
+            return 1;
+        }
     }
     return r.begin == r.end;
 }
@@ -106,8 +117,16 @@ int cmd_motor(int argc, char **argv)
 int cmd_cal(int argc, char **argv)
 {
     if (argc != 2) {
-        printf("usage: %s <ch|all>\n", argv[0]);
+        printf("usage: %s <ch|all|forget>\n", argv[0]);
         return 1;
+    }
+    if (strcmp(argv[1], "forget") == 0) {
+        faders::forget();
+        return 0;
+    }
+    if (strcmp(argv[1], "all") == 0) {
+        faders::calibrate_all();
+        return 0;
     }
     Range r = parse_channels(argv[1]);
     for (unsigned ch = r.begin; ch < r.end; ch++) {
@@ -152,7 +171,7 @@ const shell_command_t commands[] = {
     { "status", "show all faders", cmd_status },
     { "set", "move fader: set <ch|all> <0..1023>", cmd_set },
     { "motor", "raw drive: motor <ch> <duty> [ms]", cmd_motor },
-    { "cal", "calibrate end stops: cal <ch|all>", cmd_cal },
+    { "cal", "calibrate + store: cal <ch|all|forget>", cmd_cal },
     { "tune", "controller: tune [kp_x16 kd duty_min deadband]", cmd_tune },
     { "watch", "print hand movements: watch <on|off>", cmd_watch },
     { nullptr, nullptr, nullptr },
@@ -181,11 +200,56 @@ void *reporter_thread(void *)
             break;
         }
         case EventType::CalFailed:
-            printf("fader %u: calibration failed, moved only %u raw counts "
-                   "(check motor wiring and supply)\n", ev.ch, ev.value);
+            printf("fader %u: calibration FAILED, no clean sweep between two end "
+                   "stops (span %u raw; check motor wiring and supply)\n",
+                   ev.ch, ev.value);
+            break;
+        case EventType::CalAbsent:
+            printf("fader %u: not connected (reads %u, doesn't move)\n",
+                   ev.ch, ev.value);
             break;
         case EventType::DriverFault:
             puts("motor driver fault: motors off");
+            break;
+        case EventType::CalLoaded:
+            printf("calibration: loaded, %u fader(s) connected\n", ev.ch);
+            break;
+        case EventType::AutoCal:
+            switch (AutoCalReason(ev.value)) {
+            case AutoCalReason::NothingStored:
+                puts("calibration: nothing stored");
+                break;
+            case AutoCalReason::OtherConfig:
+                puts("calibration: stored one is for another configuration");
+                break;
+            case AutoCalReason::Mismatch:
+                printf("calibration: fader %u doesn't match the stored values "
+                       "(hardware changed?)\n", ev.ch);
+                break;
+            }
+            puts("calibration: detecting and calibrating all faders, "
+                 "KEEP HANDS OFF THE FADERS");
+            break;
+        case EventType::CalSaved:
+            if (ev.value == 0) {
+                printf("calibration: stored, %u fader(s) connected\n", ev.ch);
+            }
+            else if (ev.ch == 0) {
+                puts("calibration: no fader found, nothing stored. Check the "
+                     "wiring, then run 'cal all'");
+            }
+            else {
+                printf("calibration: NOT stored (error %d), it is lost on reset\n",
+                       -int(ev.value));
+            }
+            break;
+        case EventType::CalErased:
+            if (ev.value == 0) {
+                puts("calibration: stored values erased, the next boot calibrates again");
+            }
+            else {
+                printf("calibration: erase failed (error %d)\n", -int(ev.value));
+            }
             break;
         }
     }
