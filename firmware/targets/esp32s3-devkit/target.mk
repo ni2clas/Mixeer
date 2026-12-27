@@ -9,9 +9,9 @@ CFLAGS += -include $(MIXEER_TARGET_DIR)/periph_override.h
 # motor_riot_params.h puts 4 motors on one motor_driver entry
 CFLAGS += -DCONFIG_MOTOR_DRIVER_MAX=4
 
-# Fader slots this board has pins for (see the README); the connected ones
-# are detected on first boot
-MIXEER_FADERS ?= 8
+# Channel slots this board has pins for (see the README); the connected
+# faders are detected on first boot
+MIXEER_CHANNELS ?= 8
 
 # Calibration storage (storage_flashpage): the smallest flashpage region,
 # 64 KiB, instead of RIOT's default 512 KiB. It lies in front of the

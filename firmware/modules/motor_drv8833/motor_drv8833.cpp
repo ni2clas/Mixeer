@@ -19,13 +19,13 @@ namespace {
 
 using drv8833::kBridges;
 
-static_assert(kNumFaders <= kBridges.size(),
-              "MIXEER_FADERS exceeds the DRV8833 bridges in motor_drv8833_params.hpp");
+static_assert(kNumChannels <= kBridges.size(),
+              "MIXEER_CHANNELS exceeds the DRV8833 bridges in motor_drv8833_params.hpp");
 
 bool pwm_dev_used_before(unsigned ch)
 {
     for (unsigned i = 0; i < ch; i++) {
-        if (kBridges[i].pwm == kBridges[ch].pwm) {
+        if (is_fader(i) && kBridges[i].pwm == kBridges[ch].pwm) {
             return true;
         }
     }
@@ -49,7 +49,12 @@ int init()
         gpio_init(drv8833::kFault, GPIO_IN_PU);
     }
 
-    for (unsigned ch = 0; ch < kNumFaders; ch++) {
+    /* encoder slots use their bridge pins for the encoder: leave them alone,
+     * and don't start a PWM device that only encoder slots would use */
+    for (unsigned ch = 0; ch < kNumChannels; ch++) {
+        if (!is_fader(ch)) {
+            continue;
+        }
         const auto &b = kBridges[ch];
         if (!pwm_dev_used_before(ch)) {
             uint32_t freq = pwm_init(b.pwm, PWM_LEFT, drv8833::kPwmFreq, kDutyMax);
@@ -63,7 +68,7 @@ int init()
         gpio_init(b.in2, GPIO_OUT);
         drive(ch, 0);
     }
-    printf("drv8833: %u fader(s) on %u chip(s)\n", kNumFaders, (kNumFaders + 1) / 2);
+    printf("drv8833: %u fader slot(s)\n", kNumFaderSlots);
 
     enable(true);
     return 0;
@@ -71,6 +76,9 @@ int init()
 
 void drive(unsigned ch, int16_t duty)
 {
+    if (!is_fader(ch)) {
+        return;
+    }
     const auto &b = kBridges[ch];
 
     if (duty > kDutyMax) {

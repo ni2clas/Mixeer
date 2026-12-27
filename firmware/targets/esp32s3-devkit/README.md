@@ -29,3 +29,11 @@ Notes:
   flickers with the motor direction. That's harmless.
 - GPIO39..42 are the JTAG pins; use the S3's built-in USB-JTAG instead.
 - Avoid GPIO35..37 on modules with octal PSRAM (N8R8 etc.).
+
+## Encoders
+
+An encoder in slot *k* (`MIXEER_ENCODERS`) uses the pins of row *k*: A on
+the wiper pin, B on the IN2 pin, the push button on the IN1 pin; encoder
+common and switch to GND. All these pins have internal pull-ups. The
+encoder takes the IN1 pin over from the PWM after the motor driver started
+(`modules/encoder_gpio`).

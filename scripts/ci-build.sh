@@ -10,19 +10,25 @@
 # CONFIGS, so a new target can't silently go untested.
 set -uo pipefail
 
-# BOARD  MIXEER_FADERS  [extra make variables...]
-# For each target: the smallest and largest fader count, plus every
+# BOARD  MIXEER_CHANNELS  [extra make variables...]
+# For each target: the smallest and largest channel count, faders mixed
+# with encoders (MIXEER_ENCODERS: comma separated, no spaces), and every
 # non-default component the target supports.
 CONFIGS=(
-    "native64          1"
+    "native64          1  MIXEER_ENCODERS="
     "native64          8"
+    "native64          8  MIXEER_ENCODERS= MIXEER_STORAGE=none"
     "esp32s3-devkit    1"
     "esp32s3-devkit    8"
-    "esp32s3-devkit    4  MIXEER_MOTOR=riot"
+    "esp32s3-devkit    8  MIXEER_ENCODERS=4,5,6,7"
+    "esp32s3-devkit    8  MIXEER_ENCODERS=0,1,2,3,4,5,6,7"
+    "esp32s3-devkit    4  MIXEER_MOTOR=riot MIXEER_ENCODERS=1"
     "esp32-wroom-32    1"
     "esp32-wroom-32    6"
+    "esp32-wroom-32    6  MIXEER_ENCODERS=0,5"
     "mixeer-nrf52840dk 1"
     "mixeer-nrf52840dk 8"
+    "mixeer-nrf52840dk 8  MIXEER_ENCODERS=1,2,7"
 )
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -59,16 +65,16 @@ results=()
 failed=0
 
 for c in "${CONFIGS[@]}"; do
-    read -r board faders extra <<<"$c"
+    read -r board channels extra <<<"$c"
     printf '%s\n' "${boards[@]}" | grep -qx "$board" || continue
 
-    name="$board MIXEER_FADERS=$faders${extra:+ $extra}"
+    name="$board MIXEER_CHANNELS=$channels${extra:+ $extra}"
     log="$logdir/$(echo "$name" | tr ' =' '__').log"
     in_ci && echo "::group::$name"
     echo "=== $name"
 
     # shellcheck disable=SC2086  # $extra holds several make arguments
-    if make -C "$root/firmware" BOARD="$board" MIXEER_FADERS="$faders" $extra \
+    if make -C "$root/firmware" BOARD="$board" MIXEER_CHANNELS="$channels" $extra \
             -j"$(nproc)" all >"$log" 2>&1; then
         size="$(grep -E '^ +[0-9]+' "$log" | awk '{print $1 + $2 " B flash"}' | tail -n1)"
         results+=("ok    $name  ($size)")

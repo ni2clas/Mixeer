@@ -12,7 +12,9 @@ make -C firmware BOARD=native64 all term
 > sim move 2 300
 ```
 
-Slots 6 and 7 have no simulated fader (`kConnected` in
-`fader_sim_params.hpp`), so the first-boot detection has something to find:
-slot 6 reads a steady 0 like a pulled-down input, slot 7 floats. native64's
+Simulated layout: faders in slots 0..5, encoders in 6 and 7
+(`MIXEER_ENCODERS ?= 6,7` in `target.mk`; `sim turn 6 5`, `sim press 7`).
+Fader slots 4 and 5 are empty (`kConnected` in `fader_sim_params.hpp`), so
+the first-boot detection has something to find: slot 4 reads a steady 0
+like a pulled-down input, slot 5 floats. native64's
 flash is emulated in RAM, so every start is a first boot.

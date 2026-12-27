@@ -36,8 +36,8 @@ struct Slot {
     uint8_t motor_id;   /**< motor on that driver */
 };
 
-motor_driver_t drivers[kNumFaders];     /* at most one driver per fader */
-Slot slots[kNumFaders];
+motor_driver_t drivers[kNumChannels];     /* at most one driver per fader */
+Slot slots[kNumChannels];
 
 const motor_driver_params_t &params(unsigned ch)
 {
@@ -58,32 +58,46 @@ const char *name()
 
 int init()
 {
+    /* the motors are assigned to the fader slots in order */
+    unsigned ch = 0;
+    auto next_fader = [](unsigned c) {
+        while (c < kNumChannels && !is_fader(c)) {
+            c++;
+        }
+        return c;
+    };
+    ch = next_fader(ch);
     unsigned assigned = 0;
-    for (unsigned d = 0; d < mixeer_motor_riot_numof && assigned < kNumFaders; d++) {
+    for (unsigned d = 0; d < mixeer_motor_riot_numof && ch < kNumChannels; d++) {
         int res = motor_driver_init(&drivers[d], &mixeer_motor_riot_params[d]);
         if (res != 0) {
             printf("motor_riot: driver %u init failed (%d)\n", d, res);
             return res;
         }
         for (uint8_t id = 0; id < mixeer_motor_riot_params[d].nb_motors &&
-                             assigned < kNumFaders; id++) {
-            slots[assigned++] = Slot{ uint8_t(d), id };
+                             ch < kNumChannels; id++) {
+            slots[ch] = Slot{ uint8_t(d), id };
+            assigned++;
+            ch = next_fader(ch + 1);
         }
     }
-    if (assigned < kNumFaders) {
-        printf("motor_riot: motor_riot_params.h has %u motor(s), MIXEER_FADERS is %u\n",
-               assigned, kNumFaders);
+    if (assigned < kNumFaderSlots) {
+        printf("motor_riot: motor_riot_params.h has %u motor(s), %u fader slot(s)\n",
+               assigned, kNumFaderSlots);
         return -EINVAL;
     }
-    for (unsigned ch = 0; ch < kNumFaders; ch++) {
-        drive(ch, 0);
+    for (unsigned c = 0; c < kNumChannels; c++) {
+        drive(c, 0);
     }
-    printf("motor_riot: %u fader(s) on RIOT motor_driver\n", kNumFaders);
+    printf("motor_riot: %u fader slot(s) on RIOT motor_driver\n", kNumFaderSlots);
     return 0;
 }
 
 void drive(unsigned ch, int16_t duty)
 {
+    if (!is_fader(ch)) {
+        return;
+    }
     const Slot &s = slots[ch];
     const motor_driver_t *drv = &drivers[s.driver];
 
@@ -103,7 +117,7 @@ void drive(unsigned ch, int16_t duty)
 
 void enable(bool on)
 {
-    for (unsigned ch = 0; ch < kNumFaders; ch++) {
+    for (unsigned ch = 0; ch < kNumChannels; ch++) {
         if (!on) {
             drive(ch, 0);
         }

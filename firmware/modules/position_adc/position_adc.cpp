@@ -15,8 +15,8 @@
 
 namespace mixeer::position {
 
-static_assert(kNumFaders <= adc::kWipers.size(),
-              "MIXEER_FADERS exceeds the ADC lines in position_adc_params.hpp");
+static_assert(kNumChannels <= adc::kWipers.size(),
+              "MIXEER_CHANNELS exceeds the ADC lines in position_adc_params.hpp");
 static_assert(adc::kBits >= 1 && adc::kBits <= 16, "kBits out of range");
 
 const char *name()
@@ -26,7 +26,10 @@ const char *name()
 
 int init()
 {
-    for (unsigned ch = 0; ch < kNumFaders; ch++) {
+    for (unsigned ch = 0; ch < kNumChannels; ch++) {
+        if (!is_fader(ch)) {
+            continue;       /* the encoder uses this pin as a digital input */
+        }
         if (adc_init(adc::kWipers[ch]) != 0) {
             printf("position_adc: ADC_LINE(%u) init failed\n", unsigned(adc::kWipers[ch]));
             return -EIO;
@@ -38,6 +41,9 @@ int init()
 
 uint16_t read_raw(unsigned ch)
 {
+    if (!is_fader(ch)) {
+        return 0;
+    }
     int32_t v = adc_sample(adc::kWipers[ch], adc::kResolution);
     if (v < 0) {
         return 0;

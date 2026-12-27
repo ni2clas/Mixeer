@@ -19,7 +19,7 @@ namespace mixeer::mute_leds {
 
 namespace {
 uint8_t state; /* bit n = LED of channel n */
-static_assert(kMaxFaders <= 8, "state bitmap holds 8 channels");
+static_assert(kMaxChannels <= 8, "state bitmap holds 8 channels");
 }
 
 const char *name() { return "none"; }
@@ -32,14 +32,14 @@ int init()
 
 void set(unsigned ch, bool on)
 {
-    if (ch < kNumFaders) {
+    if (ch < kNumChannels) {
         state = on ? (state | (1u << ch)) : (state & ~(1u << ch));
     }
 }
 
 bool get(unsigned ch)
 {
-    return ch < kNumFaders && (state & (1u << ch));
+    return ch < kNumChannels && (state & (1u << ch));
 }
 
 } // namespace mixeer::mute_leds

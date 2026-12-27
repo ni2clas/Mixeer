@@ -9,6 +9,7 @@ interface, picked at compile time:
 |-----------|---------------|-----------------|
 | [`motor.hpp`](../include/mixeer/motor.hpp) | `MIXEER_MOTOR` | `drv8833`, `riot` (RIOT `motor_driver`), `sim` |
 | [`position.hpp`](../include/mixeer/position.hpp) | `MIXEER_POSITION` | `adc`, `sim` |
+| [`encoder.hpp`](../include/mixeer/encoder.hpp) | `MIXEER_ENCODER` | `gpio` (EC11 on GPIO interrupts), `sim`; `none` when `MIXEER_ENCODERS` is empty |
 | [`touch.hpp`](../include/mixeer/touch.hpp) | `MIXEER_TOUCH` | `none` (placeholder), `sim` |
 | [`mute_leds.hpp`](../include/mixeer/mute_leds.hpp) | `MIXEER_MUTE_LEDS` | `none` (placeholder) |
 | [`storage.hpp`](../include/mixeer/storage.hpp) | `MIXEER_STORAGE` | `flashpage` (internal flash, default), `none` (calibrate on every boot) |

@@ -14,33 +14,36 @@ sdfThing Mixeer
 ├── sdfAction    calibrateAll, forgetCalibration
 ├── sdfEvent     motorFault, autoCalibration, calibrationStored
 └── sdfObject channel          (array, minItems 1, maxItems 8)
-    ├── sdfProperty  position, target, mode, touched, mute,
+    ├── sdfProperty  kind, position, target, mode, touched, mute,
     │                motorDuty, rawPosition, calibration
     ├── sdfAction    calibrate, driveMotor
     └── sdfEvent     moved, seekTimeout, calibrationDone,
-                     calibrationFailed, notConnected
+                     calibrationFailed, notConnected, muteChanged
 sdfData  faderPosition (0-1023), rawReading (0-4095),
          motorDuty (-1000-1000 per mille), controllerTuning
 ```
 
-The channel object is an SDF array: each of the `MIXEER_FADERS` fader
-slots (fader, touch sensor and mute indicator) has the same affordances,
-indexed from 0. Which slots have a fader is detected by calibration. Shared value ranges are defined once in `sdfData` and referenced
+The channel object is an SDF array: each of the `MIXEER_CHANNELS` slots has
+the same affordances, indexed from 0. A slot holds a fader or an encoder
+(`kind`); both have a value and a mute state, and the fader-only
+affordances say so in their description. Which fader slots have a fader is
+detected by calibration. Shared value ranges are defined once in `sdfData` and referenced
 with `sdfRef`, matching the constants in `firmware/include/mixeer/config.hpp`.
 
 How it maps to the firmware:
 
 | Model | Firmware |
 |---|---|
-| `position`, `target` | `faders::status()`, `faders::set_target()`, shell `set` |
-| `mode` | `faders::Mode` |
-| `calibrate`, `calibration` | `faders::calibrate()`, shell `cal <ch>` |
-| `calibrateAll`, `forgetCalibration` | `faders::calibrate_all()`, `faders::forget()`, shell `cal all` / `cal forget` |
-| `channelCount`, `slotCount` | `faders::count()`, `kNumFaders` |
-| `driveMotor` | `faders::drive_direct()`, shell `motor` |
-| `tuning` | `faders::tuning()`, `set_tuning()`, shell `tune` |
-| events | `faders::Event` (`Moved`, `SeekTimeout`, `CalDone`, `CalFailed`, `CalAbsent`, `AutoCal`, `CalSaved`, `DriverFault`) |
-| `mute` | `mute_leds::set()` (no implementation yet) |
+| `position`, `target` | `channels::status()`, `channels::set_target()`, shell `set` |
+| `mode` | `channels::Mode` |
+| `calibrate`, `calibration` | `channels::calibrate()`, shell `cal <ch>` |
+| `calibrateAll`, `forgetCalibration` | `channels::calibrate_all()`, `channels::forget()`, shell `cal all` / `cal forget` |
+| `channelCount`, `slotCount` | `channels::count()`, `kNumFaders` |
+| `driveMotor` | `channels::drive_direct()`, shell `motor` |
+| `tuning` | `channels::tuning()`, `set_tuning()`, shell `tune` |
+| events | `channels::Event` (`Moved`, `SeekTimeout`, `CalDone`, `CalFailed`, `CalAbsent`, `AutoCal`, `CalSaved`, `DriverFault`) |
+| `kind` | `is_encoder()`, `MIXEER_ENCODERS` |
+| `mute`, `muteChanged` | `channels::set_mute()`, shell `mute`, encoder button; LEDs via `mute_leds::set()` (no implementation yet) |
 | `touched` | `touch::touched()` (placeholder) |
 
 When the firmware changes what it exposes, change the model with it and

@@ -12,9 +12,11 @@
 #include "thread.h"
 #include "ztimer.h"
 
-#include "mixeer/fader_control.hpp"
+#include "mixeer/channel_control.hpp"
+#include "mixeer/encoder.hpp"
 #include "mixeer/lock.hpp"
 #include "mixeer/motor.hpp"
+#include "mixeer/mute_leds.hpp"
 #include "mixeer/position.hpp"
 #include "mixeer/storage.hpp"
 #include "mixeer/touch.hpp"
@@ -44,7 +46,7 @@ const char *to_string(CalState state)
     return "?";
 }
 
-namespace faders {
+namespace channels {
 
 namespace {
 
@@ -72,6 +74,12 @@ constexpr int      kCalNoiseRaw   = 120;    /**< more peak-peak = floating input
 constexpr int      kCalAbsentRaw  = 60;     /**< moved less = nothing connected */
 
 constexpr uint32_t kAutoCalDelayMs = 1500;  /**< boot: time to read the warning */
+
+/* encoders: 64 slow detents for the full range, 4x faster when spun */
+constexpr int      kEncCounts     = 16;     /**< value change per detent */
+constexpr uint32_t kEncFastMs     = 40;     /**< detents closer = spinning */
+constexpr int      kEncFastMult   = 4;
+constexpr uint32_t kButtonDebounceMs = 15;
 constexpr uint32_t kBootCheckMs    = 64;    /**< boot: sample stored faders */
 constexpr int      kBootTolPct     = 5;     /**< boot: allowed beyond the span */
 
@@ -111,6 +119,12 @@ struct Fader {
     uint16_t cal_hi = 0;
     uint16_t cal_start = 0;         /**< reading at the start of the sweep */
     bool cal_timed_out = false;     /**< a phase ended without an end stop */
+
+    /* encoder slots */
+    uint32_t last_detent = 0;
+    uint32_t btn_since = 0;         /**< raw button state unchanged since */
+    bool btn_raw = false;
+    bool btn_stable = false;        /**< debounced */
 };
 
 /** Stored calibration record (storage component), version in fingerprint() */
@@ -124,19 +138,20 @@ struct Record {
         uint8_t state;
         uint8_t motor_inverted;
         uint8_t reserved[2];
-    } fader[kMaxFaders];
+    } fader[kMaxChannels];
 };
 
 mutex_t lock = MUTEX_INIT;
-Request requests[kNumFaders];       /* lock */
-FaderStatus published[kNumFaders];  /* lock */
+Request requests[kNumChannels];       /* lock */
+ChannelStatus published[kNumChannels];  /* lock */
 Tuning tune;                        /* lock */
 uint32_t forget_gen = 0;            /* lock */
+bool muted[kNumChannels];           /* lock */
 
 uint8_t cal_session = 0;            /**< slots calibrating, control thread only */
 bool cal_save = false;              /**< session over: store the result */
 
-Fader state[kNumFaders];            /* control thread only */
+Fader state[kNumChannels];            /* control thread only */
 
 msg_t event_queue[16];
 mbox_t events;
@@ -179,6 +194,55 @@ int16_t pd(int err, int vel, const Tuning &t)
         d = -t.duty_min;
     }
     return d;
+}
+
+void apply_mute(unsigned ch, bool on)
+{
+    {
+        Lock l(lock);
+        if (muted[ch] == on) {
+            return;
+        }
+        muted[ch] = on;
+    }
+    mute_leds::set(ch, on);
+    post(EventType::MuteChanged, ch, on);
+}
+
+/** One step of encoder channel @p ch: value from turns, mute from presses */
+void encoder_step(unsigned ch, Fader &f, const Request &r, bool mute, uint32_t now)
+{
+    if (r.target_gen != f.seen_target_gen) {       /* host sets the value */
+        f.seen_target_gen = r.target_gen;
+        f.target = r.target;
+        f.reported = r.target;
+    }
+
+    int detents = encoder::take_detents(ch);
+    if (detents != 0) {
+        int per = now - f.last_detent < kEncFastMs ? kEncCounts * kEncFastMult
+                                                   : kEncCounts;
+        f.last_detent = now;
+        int v = int(f.target) + detents * per;
+        v = v < 0 ? 0 : (v > kPosMax ? kPosMax : v);
+        if (v != f.target) {
+            f.target = v;
+            f.reported = v;
+            post(EventType::Moved, ch, v);
+        }
+    }
+
+    bool raw = encoder::pressed(ch);
+    if (raw != f.btn_raw) {
+        f.btn_raw = raw;
+        f.btn_since = now;
+    }
+    else if (raw != f.btn_stable && now - f.btn_since >= kButtonDebounceMs) {
+        f.btn_stable = raw;
+        if (raw) {
+            apply_mute(ch, !mute);
+        }
+    }
 }
 
 void enter(Fader &f, Mode mode, uint32_t now)
@@ -391,8 +455,9 @@ int16_t step(unsigned ch, Fader &f, const Request &r, const Tuning &t,
 uint32_t fingerprint()
 {
     char id[96];
-    int n = snprintf(id, sizeof(id), "mixeer-cal-v1 %s %s %s %u", RIOT_BOARD,
-                     motor::name(), position::name(), kNumFaders);
+    int n = snprintf(id, sizeof(id), "mixeer-cal-v1 %s %s %s %u %lx", RIOT_BOARD,
+                     motor::name(), position::name(), kNumChannels,
+                     static_cast<unsigned long>(kEncoderMask));
     return crc32(id, n > 0 ? size_t(n) : 0);
 }
 
@@ -402,16 +467,19 @@ int storage_state = -ENODEV;        /**< storage::init() result */
 void store()
 {
     /* a flash erase can stall the CPU for ~100 ms: don't leave motors running */
-    for (unsigned ch = 0; ch < kNumFaders; ch++) {
+    for (unsigned ch = 0; ch < kNumChannels; ch++) {
         motor::drive(ch, 0);
     }
 
     Record rec;
     memset(&rec, 0, sizeof(rec));
     rec.fingerprint = fingerprint();
-    rec.slots = kNumFaders;
+    rec.slots = kNumChannels;
     unsigned connected = 0;
-    for (unsigned ch = 0; ch < kNumFaders; ch++) {
+    for (unsigned ch = 0; ch < kNumChannels; ch++) {
+        if (!is_fader(ch)) {
+            continue;
+        }
         const Calibration &c = state[ch].cal;
         rec.fader[ch].raw_min = c.raw_min;
         rec.fader[ch].raw_max = c.raw_max;
@@ -442,8 +510,8 @@ bool boot()
 
     AutoCalReason reason = AutoCalReason::NothingStored;
     unsigned bad_ch = 0;
-    if (res == 0 && rec.fingerprint == fingerprint() && rec.slots == kNumFaders) {
-        for (unsigned ch = 0; ch < kNumFaders; ch++) {
+    if (res == 0 && rec.fingerprint == fingerprint() && rec.slots == kNumChannels) {
+        for (unsigned ch = 0; ch < kNumChannels; ch++) {
             const auto &r = rec.fader[ch];
             CalState st = r.state <= uint8_t(CalState::Failed) ? CalState(r.state)
                                                                : CalState::None;
@@ -452,23 +520,23 @@ bool boot()
         }
 
         /* the stored faders must still read like faders within their span */
-        uint16_t lo[kNumFaders], hi[kNumFaders];
-        for (unsigned ch = 0; ch < kNumFaders; ch++) {
+        uint16_t lo[kNumChannels], hi[kNumChannels];
+        for (unsigned ch = 0; ch < kNumChannels; ch++) {
             lo[ch] = hi[ch] = position::read_raw(ch);
         }
         uint32_t t0 = ztimer_now(ZTIMER_MSEC);
         while (ztimer_now(ZTIMER_MSEC) - t0 < kBootCheckMs) {
             ztimer_sleep(ZTIMER_MSEC, 1);
-            for (unsigned ch = 0; ch < kNumFaders; ch++) {
+            for (unsigned ch = 0; ch < kNumChannels; ch++) {
                 uint16_t v = position::read_raw(ch);
                 lo[ch] = v < lo[ch] ? v : lo[ch];
                 hi[ch] = v > hi[ch] ? v : hi[ch];
             }
         }
         bool fits = true;
-        for (unsigned ch = 0; ch < kNumFaders && fits; ch++) {
+        for (unsigned ch = 0; ch < kNumChannels && fits; ch++) {
             const Calibration &c = state[ch].cal;
-            if (!c.usable()) {
+            if (!is_fader(ch) || !c.usable()) {
                 continue;
             }
             int tol = (c.raw_max - c.raw_min) * (kBootTolPct + 1) / 100;
@@ -478,8 +546,8 @@ bool boot()
         }
         if (fits) {
             unsigned n = 0;
-            for (unsigned ch = 0; ch < kNumFaders; ch++) {
-                n += state[ch].cal.usable();
+            for (unsigned ch = 0; ch < kNumChannels; ch++) {
+                n += is_fader(ch) && state[ch].cal.usable();
             }
             post(EventType::CalLoaded, n, 0);
             return false;
@@ -490,7 +558,7 @@ bool boot()
         reason = AutoCalReason::OtherConfig;
     }
 
-    for (unsigned ch = 0; ch < kNumFaders; ch++) {
+    for (unsigned ch = 0; ch < kNumChannels; ch++) {
         state[ch].cal = Calibration{};
     }
     post(EventType::AutoCal, bad_ch, uint16_t(reason));
@@ -501,10 +569,19 @@ bool boot()
 void *control_thread(void *)
 {
     bool auto_cal = boot();
+    for (unsigned ch = 0; ch < kNumChannels; ch++) {
+        if (is_encoder(ch)) {   /* always in use, nothing to calibrate */
+            state[ch].cal = Calibration{ 0, kRawMax, false, CalState::Ok };
+        }
+    }
 
     uint32_t now = ztimer_now(ZTIMER_MSEC);
-    for (unsigned ch = 0; ch < kNumFaders; ch++) {
+    for (unsigned ch = 0; ch < kNumChannels; ch++) {
         Fader &f = state[ch];
+        f.since = now;
+        if (is_encoder(ch)) {
+            continue;       /* value 0 until turned or set by the host */
+        }
         uint16_t raw = position::read_raw(ch);
         uint16_t pos = normalize(raw, f.cal);
         f.filt_q4 = int32_t(raw) << 4;
@@ -524,13 +601,15 @@ void *control_thread(void *)
         ztimer_periodic_wakeup(ZTIMER_USEC, &last, kLoopUs);
         now = ztimer_now(ZTIMER_MSEC);
 
-        Request req[kNumFaders];
+        Request req[kNumChannels];
         Tuning t;
         uint32_t fgen;
+        bool mute[kNumChannels];
         {
             Lock l(lock);
-            for (unsigned ch = 0; ch < kNumFaders; ch++) {
+            for (unsigned ch = 0; ch < kNumChannels; ch++) {
                 req[ch] = requests[ch];
+                mute[ch] = muted[ch];
             }
             t = tune;
             fgen = forget_gen;
@@ -542,9 +621,16 @@ void *control_thread(void *)
         }
         fault_before = fault;
 
-        FaderStatus st[kNumFaders];
-        for (unsigned ch = 0; ch < kNumFaders; ch++) {
+        ChannelStatus st[kNumChannels];
+        for (unsigned ch = 0; ch < kNumChannels; ch++) {
             Fader &f = state[ch];
+
+            if (is_encoder(ch)) {
+                encoder_step(ch, f, req[ch], mute[ch], now);
+                st[ch] = ChannelStatus{ true, mute[ch], Mode::Idle, 0, f.target,
+                                        f.target, 0, false, f.cal };
+                continue;
+            }
 
             f.filt_q4 += ((int32_t(position::read_raw(ch)) << 4) - f.filt_q4) / 4;
             uint16_t raw = f.filt_q4 >> 4;
@@ -555,7 +641,7 @@ void *control_thread(void *)
             bool touched = touch::touched(ch);
 
             if (auto_cal) {
-                begin_cal(ch, f, raw, now);
+                begin_cal(ch, f, raw, now);     /* fader slots only */
             }
             bool raw_dir;
             int16_t duty = step(ch, f, req[ch], t, raw, pos, vel, touched, now,
@@ -565,7 +651,8 @@ void *control_thread(void *)
             }
             motor::drive(ch, (f.cal.motor_inverted && !raw_dir) ? -duty : duty);
 
-            st[ch] = FaderStatus{ f.mode, raw, pos, f.target, duty, touched, f.cal };
+            st[ch] = ChannelStatus{ false, mute[ch], f.mode, raw, pos, f.target,
+                                    duty, touched, f.cal };
         }
         auto_cal = false;
 
@@ -575,7 +662,7 @@ void *control_thread(void *)
         }
         if (fgen != seen_forget_gen) {
             seen_forget_gen = fgen;
-            for (unsigned ch = 0; ch < kNumFaders; ch++) {
+            for (unsigned ch = 0; ch < kNumChannels; ch++) {
                 motor::drive(ch, 0);
             }
             int res = storage_state == 0 ? storage::erase() : storage_state;
@@ -583,7 +670,7 @@ void *control_thread(void *)
         }
 
         Lock l(lock);
-        for (unsigned ch = 0; ch < kNumFaders; ch++) {
+        for (unsigned ch = 0; ch < kNumChannels; ch++) {
             published[ch] = st[ch];
         }
     }
@@ -604,14 +691,18 @@ int start()
     if (res != 0) {
         return res;
     }
+    res = encoder::init();      /* after the motors: takes over pins of its slot */
+    if (res != 0) {
+        return res;
+    }
     thread_create(stack, sizeof(stack), THREAD_PRIORITY_MAIN - 3,
-                  0, control_thread, nullptr, "faders");
+                  0, control_thread, nullptr, "channels");
     return 0;
 }
 
 bool set_target(unsigned ch, uint16_t pos)
 {
-    if (ch >= kNumFaders) {
+    if (ch >= kNumChannels) {
         return false;
     }
     Lock l(lock);
@@ -625,7 +716,7 @@ bool set_target(unsigned ch, uint16_t pos)
 
 void drive_direct(unsigned ch, int16_t duty, uint32_t ms)
 {
-    if (ch >= kNumFaders) {
+    if (ch >= kNumChannels) {
         return;
     }
     if (duty > kDutyMax) {
@@ -641,9 +732,16 @@ void drive_direct(unsigned ch, int16_t duty, uint32_t ms)
     requests[ch].direct_gen++;
 }
 
+void set_mute(unsigned ch, bool on)
+{
+    if (ch < kNumChannels) {
+        apply_mute(ch, on);
+    }
+}
+
 void calibrate(unsigned ch)
 {
-    if (ch >= kNumFaders) {
+    if (!is_fader(ch)) {
         return;
     }
     Lock l(lock);
@@ -653,8 +751,10 @@ void calibrate(unsigned ch)
 void calibrate_all()
 {
     Lock l(lock);
-    for (auto &r : requests) {
-        r.cal_gen++;
+    for (unsigned ch = 0; ch < kNumChannels; ch++) {
+        if (is_fader(ch)) {
+            requests[ch].cal_gen++;
+        }
     }
 }
 
@@ -674,10 +774,10 @@ unsigned count()
     return n;
 }
 
-FaderStatus status(unsigned ch)
+ChannelStatus status(unsigned ch)
 {
     Lock l(lock);
-    return published[ch < kNumFaders ? ch : 0];
+    return published[ch < kNumChannels ? ch : 0];
 }
 
 Tuning tuning()
@@ -701,6 +801,6 @@ Event wait_event()
                   static_cast<uint16_t>(m.content.value & 0xffff) };
 }
 
-} // namespace faders
+} // namespace channels
 
 } // namespace mixeer

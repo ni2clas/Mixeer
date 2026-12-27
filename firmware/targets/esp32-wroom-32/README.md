@@ -27,3 +27,12 @@ Notes:
 - The remaining strapping pins GPIO0/12/15 are left unused on purpose.
 - GPIO5/18/19/23 are also the default `SPI_DEV(0)` pins: pick others for an
   SPI LED driver.
+
+## Encoders
+
+An encoder in slot *k* (`MIXEER_ENCODERS`) uses the pins of row *k*: A on
+the wiper pin, B on the IN2 pin, the push button on the IN1 pin; encoder
+common and switch to GND. The wiper pins of slots 0, 1, 4 and 5 (GPIO34,
+35, 36, 39) are input only **without internal pull-ups**: an encoder there
+needs a 10 kΩ pull-up from A to 3V3 (KY-040 style boards have one). Slots 2
+and 3, and all B and switch pins, use internal pull-ups.

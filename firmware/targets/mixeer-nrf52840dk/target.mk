@@ -3,6 +3,6 @@
 MIXEER_MOTOR    ?= drv8833
 MIXEER_POSITION ?= adc
 
-# Fader slots this board has pins for (see the README); the connected ones
-# are detected on first boot
-MIXEER_FADERS ?= 8
+# Channel slots this board has pins for (see the README); the connected
+# faders are detected on first boot
+MIXEER_CHANNELS ?= 8

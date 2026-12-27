@@ -6,7 +6,7 @@ about a board:
 | File | Purpose |
 |------|---------|
 | `target.mk` | **required**. Default components (`MIXEER_MOTOR ?= ...`), the number of fader slots the board has pins for (`MIXEER_FADERS ?= n`) and extra build flags |
-| `<module>_params.h[pp]` | pins and settings for one component implementation, e.g. `motor_drv8833_params.hpp`, `position_adc_params.hpp` |
+| `<module>_params.h[pp]` | pins and settings for one component implementation, e.g. `motor_drv8833_params.hpp`, `position_adc_params.hpp`, `encoder_gpio_params.hpp` (by convention an encoder uses the pins of its slot's fader) |
 | `periph_override.h` | optional, ESP32x: override RIOT's `#ifndef`-guarded peripheral pins (force-included by `target.mk`) |
 | `README.md` | pin table and wiring notes |
 

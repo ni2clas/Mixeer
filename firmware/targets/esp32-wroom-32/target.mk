@@ -5,9 +5,9 @@ MIXEER_POSITION ?= adc
 # ADC and PWM pins are #ifndef-guarded macros in RIOT's periph_conf.h
 CFLAGS += -include $(MIXEER_TARGET_DIR)/periph_override.h
 
-# Fader slots this board has pins for (see the README); the connected ones
-# are detected on first boot
-MIXEER_FADERS ?= 6
+# Channel slots this board has pins for (see the README); the connected
+# faders are detected on first boot
+MIXEER_CHANNELS ?= 6
 
 # Calibration storage (storage_flashpage): the smallest flashpage region,
 # 64 KiB, instead of RIOT's default 512 KiB. It lies in front of the

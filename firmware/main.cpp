@@ -7,7 +7,7 @@
  * @brief   Mixeer: 1..8 motorized fader controller
  *
  * Threads (highest priority first):
- *   faders   1 kHz position control loop (fader_control.cpp)
+ *   channels 1 kHz control loop of faders and encoders (channel_control.cpp)
  *   report   prints fader events
  *   main     bring-up shell
  */
@@ -15,7 +15,8 @@
 #include <cstdio>
 
 #include "mixeer/config.hpp"
-#include "mixeer/fader_control.hpp"
+#include "mixeer/encoder.hpp"
+#include "mixeer/channel_control.hpp"
 #include "mixeer/motor.hpp"
 #include "mixeer/mute_leds.hpp"
 #include "mixeer/position.hpp"
@@ -27,10 +28,11 @@ using namespace mixeer;
 
 int main()
 {
-    printf("Mixeer on %s: %u fader slot(s)\n", RIOT_BOARD, kNumFaders);
-    printf("components: motor=%s position=%s touch=%s mute_leds=%s storage=%s\n",
-           motor::name(), position::name(), touch::name(), mute_leds::name(),
-           storage::name());
+    printf("Mixeer on %s: %u channel slot(s), %u fader + %u encoder\n", RIOT_BOARD,
+           kNumChannels, kNumFaderSlots, kNumEncoders);
+    printf("components: motor=%s position=%s encoder=%s touch=%s mute_leds=%s "
+           "storage=%s\n", motor::name(), position::name(), encoder::name(),
+           touch::name(), mute_leds::name(), storage::name());
 
     if (touch::init() != 0) {
         puts("touch: init failed");
@@ -42,12 +44,12 @@ int main()
         puts("mute LEDs: init failed");
     }
 
-    int res = faders::start();
+    int res = channels::start();
     if (res != 0) {
-        printf("faders: init failed (%d)\n", res);
+        printf("channels: init failed (%d)\n", res);
     }
     else {
-        puts("faders: running");
+        puts("channels: running");
     }
 
     start_reporter();

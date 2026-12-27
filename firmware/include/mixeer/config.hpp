@@ -11,21 +11,29 @@
 
 #include <cstdint>
 
-#ifndef MIXEER_FADERS
-#  define MIXEER_FADERS 4
-#endif
+#include "mixeer/slots.h"
 
 namespace mixeer {
 
-/** Upper limit of the design */
-inline constexpr unsigned kMaxFaders = 8;
+inline constexpr unsigned kMaxChannels = 8;
 
-/** Faders in this build (Makefile: MIXEER_FADERS) */
-inline constexpr unsigned kNumFaders = MIXEER_FADERS;
-static_assert(kNumFaders >= 1 && kNumFaders <= kMaxFaders,
-              "MIXEER_FADERS must be in 1..8");
+/** Channel slots of this build (MIXEER_CHANNELS) */
+inline constexpr unsigned kNumChannels = MIXEER_CHANNELS;
+static_assert(kNumChannels >= 1 && kNumChannels <= kMaxChannels,
+              "MIXEER_CHANNELS must be in 1..8");
 
-/** Fader position scale used everywhere outside the ADC code */
+/** Slots that hold a rotary encoder (MIXEER_ENCODERS); all others a fader */
+inline constexpr uint32_t kEncoderMask = MIXEER_ENCODER_MASK;
+static_assert((kEncoderMask >> kNumChannels) == 0,
+              "MIXEER_ENCODERS names a slot >= MIXEER_CHANNELS");
+
+constexpr bool is_encoder(unsigned ch) { return (kEncoderMask >> ch) & 1; }
+constexpr bool is_fader(unsigned ch) { return ch < kNumChannels && !is_encoder(ch); }
+
+/** Number of fader / encoder slots */
+inline constexpr unsigned kNumEncoders = __builtin_popcount(kEncoderMask);
+inline constexpr unsigned kNumFaderSlots = kNumChannels - kNumEncoders;
+
 inline constexpr uint16_t kPosMax = 1023;
 
 /** Full scale of position::read_raw() (12 bit, whatever the sensor) */

@@ -4,15 +4,16 @@
 
 /**
  * @file
- * @brief   Bring-up shell commands for the faders
+ * @brief   Bring-up shell commands for the channels (faders, encoders)
  *
- *   status                      table of all faders
- *   set <ch|all> <0..1023>      move fader(s)
+ *   status                      table of all channels
+ *   set <ch|all> <0..1023>      move fader(s) / set encoder value(s)
+ *   mute <ch|all> [0|1]         show / set mute
  *   motor <ch> <duty> [ms]      raw motor drive, duty -1000..1000 (default 200 ms)
  *   cal <ch|all|forget>         calibrate (faders will move!) and store;
  *                               all = also detect the connected faders
  *   tune [kp_x16 kd dmin dband] show / set controller parameters
- *   watch <on|off>              print hand movements
+ *   watch <on|off>              print hand movements and encoder turns
  *
  * Component modules can add their own commands with SHELL_COMMAND()
  * (e.g. `sim` from fader_sim).
@@ -25,7 +26,7 @@
 #include "shell.h"
 #include "thread.h"
 
-#include "mixeer/fader_control.hpp"
+#include "mixeer/channel_control.hpp"
 #include "mixeer/motor.hpp"
 #include "mixeer/shell_cmds.hpp"
 
@@ -48,25 +49,31 @@ struct Range { unsigned begin, end; };
 Range parse_channels(const char *s)
 {
     if (strcmp(s, "all") == 0) {
-        return { 0, kNumFaders };
+        return { 0, kNumChannels };
     }
     long ch;
-    if (parse_long(s, 0, kNumFaders - 1, ch)) {
+    if (parse_long(s, 0, kNumChannels - 1, ch)) {
         return { unsigned(ch), unsigned(ch) + 1 };
     }
-    printf("invalid channel '%s' (0..%u or all)\n", s, kNumFaders - 1);
+    printf("invalid channel '%s' (0..%u or all)\n", s, kNumChannels - 1);
     return { 0, 0 };
 }
 
 int cmd_status(int, char **)
 {
-    printf("%u of %u fader slots connected\n", faders::count(), kNumFaders);
-    puts("ch mode    raw   pos  tgt   duty touch calibration");
-    for (unsigned ch = 0; ch < kNumFaders; ch++) {
-        FaderStatus s = faders::status(ch);
-        printf("%2u %-6s %4u  %4u %4u  %5d  %-3s  ", ch,
-               to_string(s.mode), s.raw, s.pos, s.target, s.duty,
-               s.touched ? "yes" : "no");
+    printf("%u of %u channels in use (%u fader slots, %u encoders)\n",
+           channels::count(), kNumChannels, kNumFaderSlots, kNumEncoders);
+    puts("ch kind  mute mode    raw   pos  tgt   duty touch calibration");
+    for (unsigned ch = 0; ch < kNumChannels; ch++) {
+        ChannelStatus s = channels::status(ch);
+        if (s.encoder) {
+            printf("%2u enc   %-4s                %4u                   -\n", ch,
+                   s.mute ? "yes" : "no", s.pos);
+            continue;
+        }
+        printf("%2u fader %-4s %-6s %4u  %4u %4u  %5d  %-3s  ", ch,
+               s.mute ? "yes" : "no", to_string(s.mode), s.raw, s.pos,
+               s.target, s.duty, s.touched ? "yes" : "no");
         if (s.cal.usable()) {
             printf("%u..%u%s\n", s.cal.raw_min, s.cal.raw_max,
                    s.cal.motor_inverted ? " motor-inverted" : "");
@@ -91,8 +98,8 @@ int cmd_set(int argc, char **argv)
     Range r = parse_channels(argv[1]);
     bool single = r.end - r.begin == 1;
     for (unsigned ch = r.begin; ch < r.end; ch++) {
-        if (!faders::set_target(ch, pos) && single) {
-            printf("fader %u: %s\n", ch, to_string(faders::status(ch).cal.state));
+        if (!channels::set_target(ch, pos) && single) {
+            printf("channel %u: %s\n", ch, to_string(channels::status(ch).cal.state));
             return 1;
         }
     }
@@ -103,15 +110,38 @@ int cmd_motor(int argc, char **argv)
 {
     long ch, duty, ms = 200;
     if ((argc != 3 && argc != 4) ||
-        !parse_long(argv[1], 0, kNumFaders - 1, ch) ||
+        !parse_long(argv[1], 0, kNumChannels - 1, ch) ||
         !parse_long(argv[2], -kDutyMax, kDutyMax, duty) ||
         (argc == 4 && !parse_long(argv[3], 1, 5000, ms))) {
         printf("usage: %s <ch> <%d..%d> [ms, max 5000]\n", argv[0],
                -kDutyMax, kDutyMax);
         return 1;
     }
-    faders::drive_direct(ch, duty, ms);
+    if (!is_fader(ch)) {
+        printf("channel %ld is an encoder: no motor\n", ch);
+        return 1;
+    }
+    channels::drive_direct(ch, duty, ms);
     return 0;
+}
+
+int cmd_mute(int argc, char **argv)
+{
+    long on = -1;
+    if ((argc != 2 && argc != 3) || (argc == 3 && !parse_long(argv[2], 0, 1, on))) {
+        printf("usage: %s <ch|all> [0|1]\n", argv[0]);
+        return 1;
+    }
+    Range r = parse_channels(argv[1]);
+    for (unsigned ch = r.begin; ch < r.end; ch++) {
+        if (on >= 0) {
+            channels::set_mute(ch, on);
+        }
+        else {
+            printf("channel %u: %s\n", ch, channels::status(ch).mute ? "muted" : "unmuted");
+        }
+    }
+    return r.begin == r.end;
 }
 
 int cmd_cal(int argc, char **argv)
@@ -121,23 +151,27 @@ int cmd_cal(int argc, char **argv)
         return 1;
     }
     if (strcmp(argv[1], "forget") == 0) {
-        faders::forget();
+        channels::forget();
         return 0;
     }
     if (strcmp(argv[1], "all") == 0) {
-        faders::calibrate_all();
+        channels::calibrate_all();
         return 0;
     }
     Range r = parse_channels(argv[1]);
     for (unsigned ch = r.begin; ch < r.end; ch++) {
-        faders::calibrate(ch);
+        if (!is_fader(ch)) {
+            printf("channel %u is an encoder: nothing to calibrate\n", ch);
+            return 1;
+        }
+        channels::calibrate(ch);
     }
     return r.begin == r.end;
 }
 
 int cmd_tune(int argc, char **argv)
 {
-    Tuning t = faders::tuning();
+    Tuning t = channels::tuning();
     if (argc == 5) {
         long kp, kd, dmin, db;
         if (!parse_long(argv[1], 0, 10000, kp) || !parse_long(argv[2], 0, 10000, kd) ||
@@ -146,7 +180,7 @@ int cmd_tune(int argc, char **argv)
             return 1;
         }
         t = Tuning{ int16_t(kp), int16_t(kd), int16_t(dmin), int16_t(db) };
-        faders::set_tuning(t);
+        channels::set_tuning(t);
     }
     else if (argc != 1) {
         printf("usage: %s [kp_x16 kd duty_min deadband]\n", argv[0]);
@@ -168,8 +202,9 @@ int cmd_watch(int argc, char **argv)
 }
 
 const shell_command_t commands[] = {
-    { "status", "show all faders", cmd_status },
-    { "set", "move fader: set <ch|all> <0..1023>", cmd_set },
+    { "status", "show all channels", cmd_status },
+    { "set", "move fader / set value: set <ch|all> <0..1023>", cmd_set },
+    { "mute", "show / set mute: mute <ch|all> [0|1]", cmd_mute },
     { "motor", "raw drive: motor <ch> <duty> [ms]", cmd_motor },
     { "cal", "calibrate + store: cal <ch|all|forget>", cmd_cal },
     { "tune", "controller: tune [kp_x16 kd duty_min deadband]", cmd_tune },
@@ -183,7 +218,7 @@ char reporter_stack[THREAD_STACKSIZE_DEFAULT + THREAD_EXTRA_STACKSIZE_PRINTF];
 void *reporter_thread(void *)
 {
     while (true) {
-        Event ev = faders::wait_event();
+        Event ev = channels::wait_event();
         switch (ev.type) {
         case EventType::Moved:
             if (watch_moves) {
@@ -194,7 +229,7 @@ void *reporter_thread(void *)
             printf("fader %u: target not reached, stopped at %u\n", ev.ch, ev.value);
             break;
         case EventType::CalDone: {
-            FaderStatus s = faders::status(ev.ch);
+            ChannelStatus s = channels::status(ev.ch);
             printf("fader %u: calibrated, raw %u..%u%s\n", ev.ch, s.cal.raw_min,
                    s.cal.raw_max, s.cal.motor_inverted ? ", motor inverted" : "");
             break;
@@ -242,6 +277,9 @@ void *reporter_thread(void *)
                 printf("calibration: NOT stored (error %d), it is lost on reset\n",
                        -int(ev.value));
             }
+            break;
+        case EventType::MuteChanged:
+            printf("channel %u: %s\n", ev.ch, ev.value ? "muted" : "unmuted");
             break;
         case EventType::CalErased:
             if (ev.value == 0) {

@@ -1,7 +1,7 @@
 {
   "info": {
     "title": "Mixeer motorized fader controller",
-    "description": "Semantic model of the Mixeer device: 1 to 8 channels, each a motorized fader with knob touch sensing and a mute indicator, plus device-wide diagnostics. Follows the firmware in ../firmware; names in parentheses refer to its interfaces.",
+    "description": "Semantic model of the Mixeer device: 1 to 8 channels, each a motorized fader (with knob touch sensing) or a rotary encoder (with push button), each with a mute indicator, plus device-wide diagnostics. Follows the firmware in ../firmware; names in parentheses refer to its build variables and interfaces.",
     "version": "2026-12-27",
     "modified": "2026-12-27",
     "copyright": "Copyright 2026 the Mixeer contributors",
@@ -14,12 +14,12 @@
   "sdfThing": {
     "Mixeer": {
       "label": "Mixeer",
-      "description": "Motorized fader controller. The number of channels is fixed at build time (MIXEER_FADERS).",
+      "description": "Fader and encoder controller. The number of channel slots and which of them hold encoders are fixed at build time (MIXEER_CHANNELS, MIXEER_ENCODERS).",
       "sdfRequired": ["#/sdfThing/Mixeer/sdfObject/channel", "channelCount", "slotCount"],
       "sdfProperty": {
         "channelCount": {
-          "label": "Connected faders",
-          "description": "Number of connected faders, detected by calibration. The build drives up to slotCount fader slots.",
+          "label": "Channels in use",
+          "description": "Number of channels in use: the connected faders, detected by calibration, plus all encoders.",
           "type": "integer",
           "minimum": 0,
           "maximum": 8,
@@ -27,8 +27,8 @@
           "observable": false
         },
         "slotCount": {
-          "label": "Fader slots",
-          "description": "Number of fader slots the firmware drives (MIXEER_FADERS); each may or may not have a fader connected.",
+          "label": "Channel slots",
+          "description": "Number of channel slots the firmware drives (MIXEER_CHANNELS); each holds a fader or an encoder, and a fader slot may have nothing connected.",
           "type": "integer",
           "minimum": 1,
           "maximum": 8,
@@ -66,9 +66,13 @@
             "storage": {
               "description": "Calibration storage (MIXEER_STORAGE), e.g. flashpage, none.",
               "type": "string"
+            },
+            "encoder": {
+              "description": "Encoder input (MIXEER_ENCODER), e.g. gpio, sim, none.",
+              "type": "string"
             }
           },
-          "required": ["motor", "position", "touch", "muteLeds", "storage"],
+          "required": ["motor", "position", "encoder", "touch", "muteLeds", "storage"],
           "writable": false,
           "observable": false
         },
@@ -148,25 +152,40 @@
       "sdfObject": {
         "channel": {
           "label": "Channel",
-          "description": "One channel: a motorized fader (10 kOhm linear, 100 mm travel) with a touch sensitive knob, and a mute indicator. Instances are the fader slots, indexed 0 to slotCount - 1; only slots whose calibration state is ok take part (seeking, movement reports).",
+          "description": "One channel slot: a motorized fader (10 kOhm linear, 100 mm travel, touch sensitive knob) or a rotary encoder with push button, plus a mute indicator. Both kinds have a value 0..1023 and a mute state. Instances are the channel slots, indexed 0 to slotCount - 1; a fader slot takes part (seeking, movement reports) only if its calibration state is ok, an encoder slot always.",
           "minItems": 1,
           "maxItems": 8,
-          "sdfRequired": ["position", "target", "mode", "mute", "moved"],
+          "sdfRequired": ["kind", "position", "target", "mute", "moved", "muteChanged"],
           "sdfProperty": {
+            "kind": {
+              "label": "Kind",
+              "description": "What the slot holds (MIXEER_ENCODERS).",
+              "type": "string",
+              "sdfChoice": {
+                "fader": {
+                  "description": "Motorized fader."
+                },
+                "encoder": {
+                  "description": "Rotary encoder; its push button toggles mute."
+                }
+              },
+              "writable": false,
+              "observable": false
+            },
             "position": {
-              "label": "Position",
-              "description": "Measured fader position, 0 = bottom end stop, 1023 = top end stop (after calibration).",
+              "label": "Value",
+              "description": "Current value: the measured fader position (0 = bottom end stop, 1023 = top end stop, after calibration), or the encoder's value.",
               "sdfRef": "#/sdfData/faderPosition",
               "writable": false
             },
             "target": {
               "label": "Target position",
-              "description": "Position the motor drives the fader to. Writing it moves the fader. While the fader is moved by hand, the target follows the hand and writes are ignored. Not accepted for slots whose calibration state isn't ok.",
+              "description": "Fader: position the motor drives the fader to; writing it moves the fader, and while the fader is moved by hand the target follows the hand and writes are ignored. Encoder: writing it sets the value. Not accepted for fader slots whose calibration state isn't ok.",
               "sdfRef": "#/sdfData/faderPosition"
             },
             "mode": {
               "label": "Control mode",
-              "description": "State of the channel's position control loop.",
+              "description": "Fader only. State of the channel's position control loop.",
               "type": "string",
               "sdfChoice": {
                 "idle": {
@@ -189,30 +208,30 @@
             },
             "touched": {
               "label": "Knob touched",
-              "description": "True while a finger is on the knob. Always false without touch sensing (see touchSensing).",
+              "description": "Fader only. True while a finger is on the knob. Always false without touch sensing (see touchSensing).",
               "type": "boolean",
               "writable": false
             },
             "mute": {
               "label": "Mute",
-              "description": "Mute state of the channel, shown by its mute indicator.",
+              "description": "Mute state of the channel, shown by its mute indicator. The push button of an encoder toggles it (muteChanged).",
               "type": "boolean"
             },
             "motorDuty": {
               "label": "Motor duty",
-              "description": "Duty cycle the motor is currently driven with, in per mille; the sign gives the direction, 0 = coasting.",
+              "description": "Fader only. Duty cycle the motor is currently driven with, in per mille; the sign gives the direction, 0 = coasting.",
               "sdfRef": "#/sdfData/motorDuty",
               "writable": false
             },
             "rawPosition": {
               "label": "Raw position",
-              "description": "Filtered sensor reading before calibration, for diagnostics.",
+              "description": "Fader only. Filtered sensor reading before calibration, for diagnostics.",
               "sdfRef": "#/sdfData/rawReading",
               "writable": false
             },
             "calibration": {
               "label": "Calibration",
-              "description": "Result of the last calibration of this slot, loaded from storage at boot: maps raw readings to positions and tells whether a fader is connected.",
+              "description": "Fader only. Result of the last calibration of this slot, loaded from storage at boot: maps raw readings to positions and tells whether a fader is connected.",
               "type": "object",
               "properties": {
                 "rawMin": {
@@ -253,11 +272,11 @@
           "sdfAction": {
             "calibrate": {
               "label": "Calibrate",
-              "description": "Calibrate this slot: check for a floating input, drive into both end stops, learn the raw span and detect a reversed motor, then store the result. The fader moves over its full travel. Result: calibrationDone, calibrationFailed or notConnected."
+              "description": "Fader only. Calibrate this slot: check for a floating input, drive into both end stops, learn the raw span and detect a reversed motor, then store the result. The fader moves over its full travel. Result: calibrationDone, calibrationFailed or notConnected."
             },
             "driveMotor": {
               "label": "Drive motor",
-              "description": "Drive the motor directly, bypassing the position control, for bring-up and wiring checks.",
+              "description": "Fader only. Drive the motor directly, bypassing the position control, for bring-up and wiring checks.",
               "sdfInputData": {
                 "type": "object",
                 "properties": {
@@ -281,21 +300,21 @@
           "sdfEvent": {
             "moved": {
               "label": "Moved by hand",
-              "description": "The fader was moved by hand. Sent at most every 10 ms while moving, and once more with the final position when released.",
+              "description": "The fader was moved by hand (at most every 10 ms while moving, and once more with the final position when released), or the encoder was turned (each detent).",
               "sdfOutputData": {
                 "sdfRef": "#/sdfData/faderPosition"
               }
             },
             "seekTimeout": {
               "label": "Target not reached",
-              "description": "The motor could not reach the target within 1.5 s and was stopped; the target was set to the position reached.",
+              "description": "Fader only. The motor could not reach the target within 1.5 s and was stopped; the target was set to the position reached.",
               "sdfOutputData": {
                 "sdfRef": "#/sdfData/faderPosition"
               }
             },
             "calibrationDone": {
               "label": "Calibration done",
-              "description": "Calibration succeeded; the calibration property holds the new values.",
+              "description": "Fader only. Calibration succeeded; the calibration property holds the new values.",
               "sdfOutputData": {
                 "description": "Raw span between the two end stops.",
                 "sdfRef": "#/sdfData/rawReading"
@@ -303,7 +322,7 @@
             },
             "calibrationFailed": {
               "label": "Calibration failed",
-              "description": "The fader moved too little during calibration (check motor wiring and supply); the previous calibration is kept.",
+              "description": "Fader only. The fader moved too little during calibration (check motor wiring and supply); the previous calibration is kept.",
               "sdfOutputData": {
                 "description": "Raw span that was measured.",
                 "sdfRef": "#/sdfData/rawReading"
@@ -311,10 +330,17 @@
             },
             "notConnected": {
               "label": "No fader",
-              "description": "Calibration found no fader in this slot: the reading didn't move, or the input floats.",
+              "description": "Fader only. Calibration found no fader in this slot: the reading didn't move, or the input floats.",
               "sdfOutputData": {
                 "description": "The slot's reading.",
                 "sdfRef": "#/sdfData/rawReading"
+              }
+            },
+            "muteChanged": {
+              "label": "Mute changed",
+              "description": "The mute state changed: by the encoder's push button, or set by a host.",
+              "sdfOutputData": {
+                "type": "boolean"
               }
             }
           }

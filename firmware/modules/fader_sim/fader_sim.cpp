@@ -27,7 +27,7 @@ struct SimFader {
     bool touched = false;
 };
 
-SimFader faders[kNumFaders];
+SimFader faders[kNumChannels];
 bool initialized = false;
 
 /** Advance the physics of fader @p ch to now. Call with IRQs disabled. */
@@ -67,7 +67,7 @@ void init()
     unsigned state = irq_disable();
     if (!initialized) {
         uint32_t now = ztimer_now(ZTIMER_USEC);
-        for (unsigned ch = 0; ch < kNumFaders; ch++) {
+        for (unsigned ch = 0; ch < kNumChannels; ch++) {
             faders[ch].last_us = now;
             /* start somewhere in the lower third, spread over the channels */
             faders[ch].pos_milli = (kEndLow + 300 + 100 * ch) * 1000;
@@ -132,6 +132,40 @@ bool touched(unsigned ch)
     return faders[ch].touched;
 }
 
+/* --- encoders --------------------------------------------------------------- */
+
+namespace {
+int detents[kNumChannels];
+uint32_t press_until[kNumChannels];     /**< ms; button held until then */
+constexpr uint32_t kPressMs = 80;
+}
+
+void turn(unsigned ch, int n)
+{
+    unsigned state = irq_disable();
+    detents[ch] += n;
+    irq_restore(state);
+}
+
+void press(unsigned ch)
+{
+    press_until[ch] = ztimer_now(ZTIMER_MSEC) + kPressMs;
+}
+
+int take_detents(unsigned ch)
+{
+    unsigned state = irq_disable();
+    int n = detents[ch];
+    detents[ch] = 0;
+    irq_restore(state);
+    return n;
+}
+
+bool pressed(unsigned ch)
+{
+    return int32_t(press_until[ch] - ztimer_now(ZTIMER_MSEC)) > 0;
+}
+
 } // namespace mixeer::sim
 
 /* C entry points for the shell commands in sim_shell.c */
@@ -139,7 +173,7 @@ extern "C" {
 
 unsigned mixeer_sim_channels(void)
 {
-    return mixeer::kNumFaders;
+    return mixeer::kNumChannels;
 }
 
 void mixeer_sim_touch(unsigned ch, int on)
@@ -150,6 +184,21 @@ void mixeer_sim_touch(unsigned ch, int on)
 void mixeer_sim_move(unsigned ch, unsigned pos)
 {
     mixeer::sim::move(ch, pos);
+}
+
+int mixeer_sim_is_encoder(unsigned ch)
+{
+    return mixeer::is_encoder(ch);
+}
+
+void mixeer_sim_turn(unsigned ch, int detents)
+{
+    mixeer::sim::turn(ch, detents);
+}
+
+void mixeer_sim_press(unsigned ch)
+{
+    mixeer::sim::press(ch);
 }
 
 }

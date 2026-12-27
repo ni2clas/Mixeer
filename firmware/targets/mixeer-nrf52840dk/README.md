@@ -25,3 +25,12 @@ Notes:
   first if its readings are odd.
 - P1.00 is the SWO trace pin: don't enable tracing.
 - Check P1.00 and P1.09 against your DK revision's header pinout.
+
+## Encoders
+
+An encoder in slot *k* (`MIXEER_ENCODERS`) uses the pins of row *k*: A on
+the wiper pin (AIN0..7 = P0.02..P0.05, P0.28..P0.31), B on the IN2 pin, the
+push button on the IN1 pin; encoder common and switch to GND, internal
+pull-ups on all of them. The board's PWM configuration leaves the IN1 pin
+of encoder slots out (`MIXEER_FADER_PIN()` in
+`riot-boards/mixeer-nrf52840dk/include/periph_conf.h`).

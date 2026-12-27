@@ -13,7 +13,7 @@
  *   riot      any H-bridge supported by RIOT's motor_driver module
  *   sim       simulated motors (BOARD=native64)
  *
- * Channel n is the motor of fader n, n < kNumFaders.
+ * Channel n is the motor of fader n, n < kNumChannels.
  */
 
 #pragma once
@@ -27,7 +27,7 @@ namespace mixeer::motor {
 /** Implementation name, for diagnostics */
 const char *name();
 
-/** Set up kNumFaders motors, coasting and powered; returns 0 or -errno */
+/** Set up kNumChannels motors, coasting and powered; returns 0 or -errno */
 int init();
 
 /**
