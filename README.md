@@ -3,9 +3,11 @@
 A motorized fader controller built on [RIOT OS](https://riot-os.org) in C++17,
 paired with a companion app on a Linux host for setting channel volume and mute.
 
-- 1–8 motorized faders: [Adafruit 5466](https://www.adafruit.com/product/5466)
-  (10 kΩ linear, 100 mm travel, 6–10 V DC motor that also runs at 5 V,
-  capacitive touch pad on the slider)
+- 1–8 channels, each a motorized fader or a rotary encoder, mixed freely:
+  - motorized faders: [Adafruit 5466](https://www.adafruit.com/product/5466)
+    (10 kΩ linear, 100 mm travel, 6–10 V DC motor that also runs at 5 V,
+    capacitive touch pad on the slider)
+  - EC11-style rotary encoders with push button (button = mute)
 - TI DRV8833 dual H-bridges, one per two faders (up to 4 chips), or any
   H-bridge RIOT's `motor_driver` supports
 - Capacitive touch on the knobs (**placeholder**, sensor not chosen yet)
@@ -14,16 +16,16 @@ paired with a companion app on a Linux host for setting channel volume and mute.
 Boards and hardware components are interchangeable at compile time:
 
 ```sh
-make -C firmware BOARD=<target> MIXEER_FADERS=<1..8> \
+make -C firmware BOARD=<target> MIXEER_CHANNELS=<1..8> MIXEER_ENCODERS=<slots> \
      MIXEER_MOTOR=<drv8833|riot|sim> MIXEER_POSITION=<adc|sim> \
-     MIXEER_TOUCH=<none|sim> MIXEER_MUTE_LEDS=<none> \
-     MIXEER_STORAGE=<flashpage|none>
+     MIXEER_ENCODER=<gpio|sim> MIXEER_TOUCH=<none|sim> \
+     MIXEER_MUTE_LEDS=<none> MIXEER_STORAGE=<flashpage|none>
 ```
 
-Each target sets sensible defaults, so usually only `BOARD` is needed.
-`MIXEER_FADERS` is the number of fader *slots* and defaults to what the
-board has pins for; which slots have a fader is detected on first boot
-(see [Calibration](#calibration)). See [targets/](firmware/targets/README.md) and
+Each target sets sensible defaults, so usually only `BOARD` is needed, plus
+`MIXEER_ENCODERS` if there are encoders. `MIXEER_CHANNELS` (formerly
+`MIXEER_FADERS`) is the number of channel *slots* and defaults to what the
+board has pins for; see [Channels](#channels-faders-and-encoders). See [targets/](firmware/targets/README.md) and
 [modules/](firmware/modules/README.md) for how to add boards and components.
 
 ## Getting started
@@ -54,6 +56,43 @@ inputs, and the GPIOs run out at 6 × (PWM + direction). The `riot` example
 on the ESP32-S3 drives L298N-style bridges, which need two direction pins
 per motor, so pins run out at 4.
 
+## Channels: faders and encoders
+
+Every channel slot holds a motorized fader or a rotary encoder. Faders are
+the default; list the encoder slots at build time:
+
+```sh
+make -C firmware BOARD=esp32s3-devkit MIXEER_ENCODERS=4,5,6,7 flash   # 4 + 4
+```
+
+Both kinds have a value of 0–1023 and a mute state, so the companion app
+treats them the same way:
+
+| | Fader | Encoder |
+|---|---|---|
+| host sets the value | the motor moves the knob there | the value just changes (nothing to move) |
+| user changes it | moving the knob reports `moved` | each detent changes it by 16 (64 detents for the full range), by 64 when spun fast, and reports `moved` |
+| mute | not wired yet (mute buttons are an open item) | press the knob: toggles mute |
+| detected automatically | yes, by the calibration | no: an encoder does nothing by itself, so its slots are always in use |
+
+**Encoder wiring.** An encoder uses the three MCU pins of its slot's fader,
+so mixing needs no extra pins and a slot can later change its kind:
+
+| Encoder pin | Slot pin it uses |
+|---|---|
+| A | the fader's wiper (ADC) pin |
+| B | DRV8833 IN2 pin |
+| switch | DRV8833 IN1 (PWM) pin |
+| C (common) and the switch's other side | GND |
+
+A, B and the switch use the MCU's internal pull-ups, except on pins that
+have none (ESP32 GPIO34–39: fit 10 kΩ to 3V3; boards like the KY-040 have
+them). If an encoder counts the wrong way, swap A and B. The pin of every
+slot is in the target's README.
+
+The value an encoder had is not stored: after a reset it starts at 0 until
+the host sets it.
+
 ## Wiring (per fader)
 
 ```
@@ -81,7 +120,8 @@ the raw ADC reading at each end and whether the motor is wired reversed.
 It also tells whether a slot has a fader at all.
 
 **First boot.** If nothing is stored, the firmware warns, waits 1.5 s and
-calibrates every slot at once (all faders travel end to end, ~2 s):
+calibrates every fader slot at once (all faders travel end to end, ~2 s;
+encoder slots are left out):
 
 1. *probe*: motor off for 50 ms. A noisy reading (more than 120 raw counts
    peak-peak) is an unconnected, floating input: **not connected**.
@@ -102,7 +142,8 @@ within its span plus 5 %. All slots are calibrated again automatically if
 
 - nothing is stored (first boot, or after `cal forget`),
 - the record is for another configuration (board, motor or position
-  component, number of slots, or record layout), or
+  component, number of slots, which slots are encoders, or record layout),
+  or
 - a stored fader doesn't fit (removed, rewired, swapped with a pot of
   another span, wiper broken).
 
@@ -139,13 +180,14 @@ position loop absorbs it.
 
 | Command | |
 |---|---|
-| `status` | mode, raw ADC, position, target, duty, touch, calibration of every fader |
-| `set <ch\|all> <0..1023>` | move fader(s) |
+| `status` | kind, mute, mode, raw ADC, position, target, duty, touch, calibration of every channel |
+| `set <ch\|all> <0..1023>` | move fader(s), set encoder value(s) |
+| `mute <ch\|all> [0\|1]` | show / set mute |
 | `motor <ch> <-1000..1000> [ms]` | raw motor drive, default 200 ms; check wiring with this first |
 | `cal <ch\|all\|forget>` | calibrate and store (**faders move to both ends**); `all` also detects the connected faders; `forget` erases the stored calibration |
 | `tune [kp_x16 kd duty_min deadband]` | show / change the position controller |
-| `watch on\|off` | print `moved <ch> <pos>` while a fader is moved by hand |
-| `sim touch <ch> <0\|1>`, `sim move <ch> <pos>` | native64 only (added by `fader_sim`): act as the user's hand |
+| `watch on\|off` | print `moved <ch> <pos>` while a fader is moved by hand or an encoder turned |
+| `sim touch <ch> <0\|1>`, `sim move <ch> <pos>`, `sim turn <ch> <detents>`, `sim press <ch>` | native64 only (added by `fader_sim`): act as the user's hand |
 
 On first boot the faders calibrate by themselves (see above). Suggested
 checks on new hardware: `status` (which slots were found?), `motor 0 800 150`
@@ -160,22 +202,27 @@ duty 800-900 to move at all (less in the reverse direction), which is why
 
 ```
 firmware/
-  Makefile               BOARD, MIXEER_FADERS, component selection
+  Makefile               BOARD, MIXEER_CHANNELS, MIXEER_ENCODERS, components
   main.cpp               startup
-  fader_control.cpp      1 kHz control loop: Idle / Seek / Manual / Direct / Calibrate
+  channel_control.cpp    1 kHz loop over all channels; per fader a state
+                         machine Idle / Seek / Manual / Direct / Calibrate
   shell_cmds.cpp         bring-up shell + event printer
   include/mixeer/        shared config + component interfaces:
-                           motor.hpp  position.hpp  touch.hpp  mute_leds.hpp
-                           storage.hpp
+                           motor.hpp  position.hpp  encoder.hpp  touch.hpp
+                           mute_leds.hpp  storage.hpp
+                         slots.h: channel slot layout, also for C board configs
   modules/               component implementations, one RIOT module each:
     motor_drv8833/         TI DRV8833 (PWM on IN1, GPIO on IN2)
     motor_riot/            RIOT motor_driver (L298N, L293D, TB6612, ...)
     position_adc/          pot wiper on an MCU ADC input
+    encoder_gpio/          EC11 encoders on GPIO interrupts
+    encoder_none/          no encoders (MIXEER_ENCODERS empty)
     touch_none/            PLACEHOLDER: no touch sensor
     mute_leds_none/        PLACEHOLDER: stores the LED state only
     storage_flashpage/     calibration in internal flash (periph_flashpage)
     storage_none/          no persistence: calibrate on every boot
-    fader_sim/ + motor_sim/ position_sim/ touch_sim/   simulator (native64)
+    fader_sim/ + motor_sim/ position_sim/ touch_sim/ encoder_sim/
+                           simulator (native64)
   targets/<BOARD>/       per board: target.mk + params header per component
   riot-boards/           RIOT board definitions not in RIOT
     mixeer-nrf52840dk/     nRF52840 DK with PWM on the motor pins
@@ -217,5 +264,7 @@ A new `firmware/targets/<board>` must get entries in `CONFIGS` of
 - [ ] Runtime self-check: recalibrate a fader whose seeks keep failing or
       that moves the wrong way
 - [ ] Store the controller tuning (`tune`) too
+- [ ] Mute buttons for fader channels
+- [ ] More than 8 channels, e.g. several boards linked together
 - [ ] Tune the controller on real faders
 - [ ] Host protocol + Linux companion app
