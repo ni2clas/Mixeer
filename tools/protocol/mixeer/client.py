@@ -63,13 +63,30 @@ class Notification:
                 FAULT: "fault"}.get(self.type, str(self.type))
 
 
+# USB-UART bridges whose DTR/RTS lines drive a board's reset and boot pins
+# (ESP32 DevKits): CP210x, CH34x, FTDI
+_UART_BRIDGE_VIDS = {0x10C4, 0x1A86, 0x0403}
+
+
+def _is_uart_bridge(port):
+    from serial.tools import list_ports
+    for p in list_ports.comports():
+        if p.device == port or os.path.realpath(port) == p.device:
+            return p.vid in _UART_BRIDGE_VIDS
+    return False
+
+
 class _SerialTransport:
-    def __init__(self, port, baudrate=115200):
+    def __init__(self, port, baudrate=115200, dtr=None):
         import serial
         self._s = serial.Serial()
         self._s.port, self._s.baudrate, self._s.timeout = port, baudrate, 0.05
-        # asserted DTR/RTS would hold an ESP32 DevKit in reset or boot mode
-        self._s.dtr = False
+        if dtr is None:
+            # A USB-UART bridge: asserted DTR/RTS would hold an ESP32 DevKit
+            # in reset or boot mode. Native USB (RIOT's CDC ACM, e.g. the
+            # XIAO SAMD21): the device only sends while DTR is asserted.
+            dtr = not _is_uart_bridge(port)
+        self._s.dtr = dtr
         self._s.rts = False
         self._s.open()
 
@@ -125,8 +142,9 @@ class Client:
         self._thread.start()
 
     @classmethod
-    def serial(cls, port, baudrate=115200):
-        return cls(_SerialTransport(port, baudrate))
+    def serial(cls, port, baudrate=115200, dtr=None):
+        """`dtr`: None decides by the USB IDs (off for UART bridges)."""
+        return cls(_SerialTransport(port, baudrate, dtr))
 
     @classmethod
     def process(cls, argv):

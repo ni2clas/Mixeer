@@ -7,11 +7,11 @@ interface, picked at compile time:
 
 | Interface | Make variable | Implementations |
 |-----------|---------------|-----------------|
-| [`motor.hpp`](../include/mixeer/motor.hpp) | `MIXEER_MOTOR` | `drv8833`, `riot` (RIOT `motor_driver`), `sim` |
-| [`position.hpp`](../include/mixeer/position.hpp) | `MIXEER_POSITION` | `adc`, `sim` |
+| [`motor.hpp`](../include/mixeer/motor.hpp) | `MIXEER_MOTOR` | `drv8833`, `riot` (RIOT `motor_driver`), `sim`, `none` (all channels encoders) |
+| [`position.hpp`](../include/mixeer/position.hpp) | `MIXEER_POSITION` | `adc`, `sim`, `none` (all channels encoders) |
 | [`encoder.hpp`](../include/mixeer/encoder.hpp) | `MIXEER_ENCODER` | `gpio` (EC11 on GPIO interrupts), `sim`; `none` when `MIXEER_ENCODERS` is empty |
 | [`touch.hpp`](../include/mixeer/touch.hpp) | `MIXEER_TOUCH` | `none` (placeholder), `sim` |
-| [`mute_leds.hpp`](../include/mixeer/mute_leds.hpp) | `MIXEER_MUTE_LEDS` | `none` (placeholder) |
+| [`mute_leds.hpp`](../include/mixeer/mute_leds.hpp) | `MIXEER_MUTE_LEDS` | `gpio` (one LED per pin), `none` |
 | [`storage.hpp`](../include/mixeer/storage.hpp) | `MIXEER_STORAGE` | `flashpage` (internal flash, default), `none` (calibrate on every boot) |
 | [`link.hpp`](../include/mixeer/link.hpp) | `MIXEER_LINK` | `stdio` (COBS frames on the console, i.e. USB serial, shared with the shell) |
 | [`display.hpp`](../include/mixeer/display.hpp) | `MIXEER_DISPLAY` | `ssd1306` (SSD1306 / SH1106 OLED on I2C), `none`, `sim` (shell command `screen`) |

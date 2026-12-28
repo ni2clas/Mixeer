@@ -1,0 +1,2 @@
+USEMODULE_INCLUDES_mute_leds_gpio := $(LAST_MAKEFILEDIR)/include
+USEMODULE_INCLUDES += $(USEMODULE_INCLUDES_mute_leds_gpio)

@@ -24,9 +24,15 @@ The **shell shares the port**: what the device sends outside frames is text
 (boot messages, shell output), and text lines the host sends go to the shell.
 A companion app ignores all bytes outside frames.
 
-Opening the port resets ESP32 DevKits (DTR/RTS drive the reset). Open it with
-DTR and RTS deasserted, and retry `HELLO` until `INFO` arrives (up to ~5 s
-while the device boots).
+The DTR line depends on the kind of port:
+
+- **USB-UART bridge** (CP2102, CH340, FTDI; ESP32 DevKits): DTR and RTS
+  drive the board's reset and boot pins. Open the port with both
+  deasserted. Opening can still reset the board: retry `HELLO` until `INFO`
+  arrives (up to ~5 s while it boots).
+- **Native USB** (RIOT's CDC ACM: ESP32-S3 USB port, nRF52840, SAMD21 XIAO):
+  the device sends only while the host asserts DTR, as terminals do. The
+  board doesn't reset.
 
 ## Framing
 

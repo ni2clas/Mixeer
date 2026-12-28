@@ -24,11 +24,15 @@ def main():
     src = ap.add_mutually_exclusive_group()
     src.add_argument("--port", default="/dev/ttyUSB0", help="serial port (default %(default)s)")
     src.add_argument("--sim", metavar="ELF", help="run the native64 simulator instead")
+    ap.add_argument("--dtr", choices=["auto", "on", "off"], default="auto",
+                    help="DTR line: off for USB-UART bridges (ESP32 DevKit), on for "
+                         "native USB boards; auto decides by the USB IDs")
     ap.add_argument("command", choices=["info", "state", "set", "mute", "cal", "forget", "monitor"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args()
 
-    client = Client.process([a.sim]) if a.sim else Client.serial(a.port)
+    dtr = {"auto": None, "on": True, "off": False}[a.dtr]
+    client = Client.process([a.sim]) if a.sim else Client.serial(a.port, dtr=dtr)
     with client as m:
         info = m.hello()
         if a.command == "info":

@@ -13,7 +13,8 @@ the [protocol](docs/protocol.md) both sides follow.
 - TI DRV8833 dual H-bridges, one per two faders (up to 4 chips), or any
   H-bridge RIOT's `motor_driver` supports
 - Capacitive touch on the knobs (**placeholder**, sensor not chosen yet)
-- 1–8 mute LEDs (**placeholder**, driver not chosen yet)
+- 1–8 mute LEDs: directly on GPIOs; a driver for many LEDs (expander,
+  shift register) is not chosen yet
 - 128×64 I²C OLED (SSD1306 or SH1106): startup animation, then the state
   of every channel
 - Host protocol with CBOR messages, over USB serial for now (Bluetooth and
@@ -235,6 +236,12 @@ in (1.6 s). Then one column per channel slot:
 
 In the simulator, the shell command `screen` prints the picture.
 
+## Examples
+
+[`examples/`](examples/README.md) holds small builds on hardware of their
+own, e.g. [two encoders and two mute LEDs on a XIAO SAMD21](examples/xiao-two-encoders/README.md).
+They are the same firmware with their own pin tables.
+
 ## Companion app protocol
 
 Mixeer and its companion app (separate repository) exchange CBOR messages,
@@ -284,11 +291,13 @@ firmware/
   modules/               component implementations, one RIOT module each:
     motor_drv8833/         TI DRV8833 (PWM on IN1, GPIO on IN2)
     motor_riot/            RIOT motor_driver (L298N, L293D, TB6612, ...)
+    motor_none/ position_none/  no faders (all channels encoders)
     position_adc/          pot wiper on an MCU ADC input
     encoder_gpio/          EC11 encoders on GPIO interrupts
     encoder_none/          no encoders (MIXEER_ENCODERS empty)
     touch_none/            PLACEHOLDER: no touch sensor
-    mute_leds_none/        PLACEHOLDER: stores the LED state only
+    mute_leds_gpio/        one mute LED per GPIO
+    mute_leds_none/        no LEDs: stores the LED state only
     storage_flashpage/     calibration in internal flash (periph_flashpage)
     storage_none/          no persistence: calibrate on every boot
     display_ssd1306/       SSD1306 / SH1106 OLED on I2C

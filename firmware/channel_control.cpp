@@ -502,6 +502,9 @@ void store()
 bool boot()
 {
     storage_state = storage::init();
+    if (kNumFaderSlots == 0) {
+        return false;           /* encoders only: nothing to calibrate */
+    }
 
     Record rec;
     int res = storage_state;

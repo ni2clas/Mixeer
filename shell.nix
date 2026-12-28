@@ -41,6 +41,7 @@ pkgs.mkShell {
     dfu-util            # WeAct Black Pill boards
     stlink
     picotool            # Raspberry Pi Pico boards
+    bossa               # SAMD21 boards with the Arduino bootloader (XIAO)
     tio                 # serial terminal (alternative to `make term`)
 
     # --- editor support -------------------------------------------------------

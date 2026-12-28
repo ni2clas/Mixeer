@@ -8,9 +8,11 @@ BOARD ?= esp32s3-devkit
 
 RIOTBASE ?= $(CURDIR)/../RIOT
 
-MIXEER_TARGET_DIR := $(CURDIR)/targets/$(BOARD)
+# An example with its own hardware brings its own target directory
+# (examples/*/target, passed as MIXEER_TARGET_DIR by its Makefile).
+MIXEER_TARGET_DIR ?= $(CURDIR)/targets/$(BOARD)
 ifeq (,$(wildcard $(MIXEER_TARGET_DIR)/target.mk))
-  $(error BOARD=$(BOARD) is not supported: no targets/$(BOARD)/target.mk. \
+  $(error BOARD=$(BOARD) is not supported: no $(MIXEER_TARGET_DIR)/target.mk. \
           Supported: $(notdir $(patsubst %/,%,$(dir $(wildcard $(CURDIR)/targets/*/target.mk)))))
 endif
 # MIXEER_FADERS is the old name of MIXEER_CHANNELS (before target.mk sets

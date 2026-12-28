@@ -19,6 +19,8 @@
  * IN1 pins for its PWM and gpio_init() takes the pin back as an input.
  */
 
+#include <array>
+#include <type_traits>
 #include <cerrno>
 #include <cstdio>
 
@@ -41,7 +43,10 @@ namespace {
 using encoder_gpio::kEncoders;
 using encoder_gpio::kQuarters;
 
-static_assert(kEncoderMask == 0 || kEncoders.size() >= kNumChannels,
+/* from the type: kEncoders may be const rather than constexpr (pin macros
+ * that aren't constant expressions, e.g. on SAM0) */
+static_assert(kEncoderMask == 0 ||
+              std::tuple_size_v<std::remove_cv_t<decltype(kEncoders)>> >= kNumChannels,
               "encoder_gpio_params.hpp has fewer slots than MIXEER_CHANNELS");
 
 struct State {
