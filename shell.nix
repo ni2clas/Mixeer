@@ -65,6 +65,23 @@ pkgs.mkShell {
       ./scripts/fetch-riot.sh || echo "warning: fetching RIOT failed, run ./scripts/fetch-riot.sh"
     fi
 
+    # RIOT's ESP32 build runs esptool from a pip venv it creates in
+    # RIOT/dist/tools/esptools/venv. That venv points at the Nix store path of
+    # this shell's Python, so it breaks whenever shell.nix changes or the store
+    # is garbage collected (and in CI, whose cached RIOT/ keeps the old one).
+    # Put nixpkgs' esptool there instead, with the marker RIOT checks for.
+    esp_venv="$RIOTBASE/dist/tools/esptools/venv"
+    esp_ver=$(sed -n 's/^ESPTOOL_VERSION = //p' "$RIOTBASE/makefiles/tools/esptool.inc.mk" 2>/dev/null)
+    if [ -n "$esp_ver" ] && \
+       [ "$(readlink "$esp_venv/bin/esptool" 2>/dev/null)" != "${pkgs.esptool}/bin/esptool" -o \
+         ! -f "$esp_venv/.version_$esp_ver" ]; then
+      rm -rf "$esp_venv"
+      mkdir -p "$esp_venv/bin"
+      ln -s "${pkgs.esptool}/bin/esptool" "$esp_venv/bin/esptool"
+      touch "$esp_venv/.version_$esp_ver"
+    fi
+    unset esp_venv esp_ver
+
     echo "Mixeer dev shell: RIOT $(git -C "$RIOTBASE" describe --tags 2>/dev/null || echo '?'), $(arm-none-eabi-gcc -dumpversion) (arm), $(xtensa-esp32-elf-gcc -dumpversion) (xtensa)"
   '';
 }
